@@ -379,7 +379,11 @@ function httpsGetFileAttempt(url: string, destPath: string, timeoutMs: number): 
         file = fs.createWriteStream(destPath);
         const destination = file;
         destination.on("error", fail);
-        destination.on("finish", succeed);
+        // Wait until the file descriptor is closed, not merely until writes finish.
+        // downloadVerifiedPack removes the containing staging directory as soon as
+        // this promise resolves; on Windows, removing it while the handle is still
+        // open can fail with ENOTEMPTY/permission errors.
+        destination.once("close", succeed);
         destination.on("drain", () => response.resume());
         consumeResponse(response, url, MAX_RELEASE_ASSET_BYTES, (chunk) => {
           if (!destination.write(chunk)) response.pause();
