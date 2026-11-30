@@ -14,6 +14,8 @@ export const ALLOWLIST_FILE = ".licenses-allowlist.json";
  *   version?: string,
  *   resolved?: string,
  *   optional?: boolean,
+ *   dev?: boolean,
+ *   devOptional?: boolean,
  *   dependencies?: Record<string, DependencyNode | undefined>,
  * }} DependencyNode
  */
@@ -156,8 +158,10 @@ export function auditDependencyTree(tree, allowlist, options = {}) {
     if (!node || !node.dependencies) return;
 
     for (const [name, dep] of Object.entries(node.dependencies)) {
-      // Skip uninstalled optional or peer dependencies (they have no version/resolved in npm ls)
-      if (!dep || (!dep.version && !dep.resolved)) {
+      // `npm ls` can still report development-only edges that are physically installed
+      // for CI. They are not part of the shipped production dependency graph, even
+      // when npm has auto-installed an optional peer below them.
+      if (!dep || dep.dev || dep.devOptional || (!dep.version && !dep.resolved)) {
         continue;
       }
 

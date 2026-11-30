@@ -174,6 +174,40 @@ describe("auditDependencyTree", () => {
     expect(audit.checked.size).toBe(0);
   });
 
+  it("excludes development-only and dev-optional transitive packages", () => {
+    const audit = auditDependencyTree(
+      {
+        name: "root",
+        dependencies: {
+          testRunner: {
+            version: "4.1.12",
+            dev: true,
+            dependencies: {
+              bundler: {
+                version: "7.3.8",
+                dev: true,
+                dependencies: {
+                  optionalPeer: { version: "1.33.0", devOptional: true },
+                },
+              },
+            },
+          },
+        },
+      },
+      loadAllowlist(REPO_ROOT),
+      {
+        resolvePackage: resolverFrom({
+          testRunner: { version: "4.1.12", license: "MIT" },
+          bundler: { version: "7.3.8", license: "MIT" },
+          optionalPeer: { version: "1.33.0", license: "MPL-2.0" },
+        }),
+      },
+    );
+
+    expect(audit.violations).toEqual([]);
+    expect(audit.checked.size).toBe(0);
+  });
+
   it("supports the licenses array manifest form", () => {
     const audit = auditDependencyTree(
       { name: "root", dependencies: { multi: { version: "1.0.0" } } },
