@@ -587,7 +587,13 @@ export async function sha256File(filePath: string): Promise<string> {
       hash.update(chunk);
     });
     stream.on("end", () => {
-      resolve(hash.digest("hex"));
+      const digest = hash.digest("hex");
+      // Do not report completion until the descriptor has closed. Callers may
+      // remove a temporary file or its parent directory immediately afterward;
+      // Windows can reject that cleanup while the read handle remains open.
+      stream.once("close", () => {
+        resolve(digest);
+      });
     });
   });
 }
