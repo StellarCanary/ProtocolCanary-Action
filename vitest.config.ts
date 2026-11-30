@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"],
     environment: "node",
+    // Preserve Vitest 5 mock-history isolation after returning to the Node 20-compatible Vitest 4 line.
+    clearMocks: true,
     testTimeout: 180_000,
     // #685: testTimeout bounds a single test body, but beforeAll/beforeEach/
     // afterEach/afterAll hooks and worker teardown had no explicit bound and

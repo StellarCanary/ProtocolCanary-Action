@@ -3,6 +3,8 @@ export interface DependencyNode {
   version?: string;
   resolved?: string;
   optional?: boolean;
+  dev?: boolean;
+  devOptional?: boolean;
   dependencies?: Record<string, DependencyNode | undefined>;
 }
 

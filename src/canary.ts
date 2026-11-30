@@ -379,7 +379,11 @@ function httpsGetFileAttempt(url: string, destPath: string, timeoutMs: number): 
         file = fs.createWriteStream(destPath);
         const destination = file;
         destination.on("error", fail);
-        destination.on("finish", succeed);
+        // Wait until the file descriptor is closed, not merely until writes finish.
+        // downloadVerifiedPack removes the containing staging directory as soon as
+        // this promise resolves; on Windows, removing it while the handle is still
+        // open can fail with ENOTEMPTY/permission errors.
+        destination.once("close", succeed);
         destination.on("drain", () => response.resume());
         consumeResponse(response, url, MAX_RELEASE_ASSET_BYTES, (chunk) => {
           if (!destination.write(chunk)) response.pause();
@@ -583,7 +587,13 @@ export async function sha256File(filePath: string): Promise<string> {
       hash.update(chunk);
     });
     stream.on("end", () => {
-      resolve(hash.digest("hex"));
+      const digest = hash.digest("hex");
+      // Do not report completion until the descriptor has closed. Callers may
+      // remove a temporary file or its parent directory immediately afterward;
+      // Windows can reject that cleanup while the read handle remains open.
+      stream.once("close", () => {
+        resolve(digest);
+      });
     });
   });
 }
@@ -830,11 +840,25 @@ export async function downloadVerifiedPack(version: string, protocol: number, to
     keepStaging = true;
     return stagingDir;
   } finally {
+    // Windows runners can briefly keep downloaded archive files busy after the
+    // stream closes (for example, during antivirus inspection). Retry transient
+    // ENOTEMPTY/EPERM failures so cleanup does not replace the original checksum
+    // or extraction error.
     if (archiveStagingDir !== undefined) {
-      fs.rmSync(archiveStagingDir, { recursive: true, force: true });
+      fs.rmSync(archiveStagingDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
     }
     if (!keepStaging) {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
+      fs.rmSync(stagingDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
     }
   }
 }
@@ -1067,8 +1091,11 @@ async function restoreFromCache(
         `Discarding cached stellar-canary because its SHA-256 does not match the install-time digest ` +
           `(sidecar: ${expectedDigest}; binary: ${actualDigest}); installing a fresh copy.`,
       );
-      fs.rmSync(binaryPath, { force: true });
-      fs.rmSync(sidecarPath, { force: true });
+      // Windows can briefly hold a just-restored executable open (for example,
+      // while endpoint protection scans it). Retry removal before falling back
+      // to a fresh install so the subsequent installer does not hit EPERM.
+      fs.rmSync(binaryPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      fs.rmSync(sidecarPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       return undefined;
     }
     await verifyInstalledBinary(binaryPath, resolved, token, "source-build", strictIntegrity);
