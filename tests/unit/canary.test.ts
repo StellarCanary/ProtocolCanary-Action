@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
-  return { ...actual, createWriteStream: vi.fn(actual.createWriteStream) };
+  return { ...actual, createReadStream: vi.fn(actual.createReadStream), createWriteStream: vi.fn(actual.createWriteStream) };
 });
 
 const cacheMocks = vi.hoisted(() => ({
@@ -101,6 +101,7 @@ import {
   packCacheKey,
   prebuiltTargetTriple,
   selectExpectedChecksum,
+  sha256File,
 } from "../../src/canary";
 import { CARGO_INSTALL_TIMEOUT_FLOOR_MS } from "../../src/runner";
 import { CanaryNotFoundError, ChecksumMismatchError, InstallationFailedError, InvalidInputError } from "../../src/errors";
@@ -211,6 +212,28 @@ function cargoInstallSpawned(): boolean {
     (call) => call[0] === "cargo" && Array.isArray(call[1]) && (call[1] as string[])[0] === "install",
   );
 }
+
+describe("sha256File", () => {
+  it("waits for the read stream to close before resolving", async () => {
+    const stream = new EventEmitter();
+    vi.mocked(fs.createReadStream).mockReturnValueOnce(stream as unknown as fs.ReadStream);
+
+    const result = sha256File("file-under-test");
+    stream.emit("data", Buffer.from("file bytes"));
+    stream.emit("end");
+
+    let settled = false;
+    void result.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    stream.emit("close");
+    const expected = crypto.createHash("sha256").update("file bytes").digest("hex");
+    await expect(result).resolves.toBe(expected);
+  });
+});
 
 describe("cargoInstallTimeoutMs", () => {
   it("derives the bound from timeout-minutes", () => {
