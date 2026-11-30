@@ -64,23 +64,19 @@ function baseReport(overrides) {
 }
 
 /**
- * Prints `report` to stdout as a single line of JSON, then TERMINATES THE
- * PROCESS with `exitCode`. Use this for any scenario where Canary runs far
- * enough to produce a report — including a compatibility failure, which is
- * still a successful execution.
- *
- * Because it exits, it never returns to the `switch` case that called it;
- * the `break` statements after each call are kept only for readability.
+ * Prints `report` to stdout as a single line of JSON and sets the process
+ * exit code. Node is allowed to flush the pipe before it exits, so larger
+ * fixture reports are not truncated on slower CI runners.
  *
  * @param {CanaryReport} report The report to serialize, normally built by
  *   {@link baseReport}.
  * @param {number} exitCode Exit code to terminate with, per the contract in
  *   `src/output.ts`: 0 pass, 1 compatibility_failure, 3 execution_error.
- * @returns {never} Never returns.
+ * @returns {void} Returns to the caller; the process exits after pending I/O.
  */
 function emit(report, exitCode) {
   process.stdout.write(JSON.stringify(report) + "\n");
-  process.exit(exitCode);
+  process.exitCode = exitCode;
 }
 
 /**
