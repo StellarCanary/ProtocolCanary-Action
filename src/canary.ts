@@ -834,11 +834,25 @@ export async function downloadVerifiedPack(version: string, protocol: number, to
     keepStaging = true;
     return stagingDir;
   } finally {
+    // Windows runners can briefly keep downloaded archive files busy after the
+    // stream closes (for example, during antivirus inspection). Retry transient
+    // ENOTEMPTY/EPERM failures so cleanup does not replace the original checksum
+    // or extraction error.
     if (archiveStagingDir !== undefined) {
-      fs.rmSync(archiveStagingDir, { recursive: true, force: true });
+      fs.rmSync(archiveStagingDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
     }
     if (!keepStaging) {
-      fs.rmSync(stagingDir, { recursive: true, force: true });
+      fs.rmSync(stagingDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
     }
   }
 }
