@@ -1071,8 +1071,11 @@ async function restoreFromCache(
         `Discarding cached stellar-canary because its SHA-256 does not match the install-time digest ` +
           `(sidecar: ${expectedDigest}; binary: ${actualDigest}); installing a fresh copy.`,
       );
-      fs.rmSync(binaryPath, { force: true });
-      fs.rmSync(sidecarPath, { force: true });
+      // Windows can briefly hold a just-restored executable open (for example,
+      // while endpoint protection scans it). Retry removal before falling back
+      // to a fresh install so the subsequent installer does not hit EPERM.
+      fs.rmSync(binaryPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      fs.rmSync(sidecarPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       return undefined;
     }
     await verifyInstalledBinary(binaryPath, resolved, token, "source-build", strictIntegrity);

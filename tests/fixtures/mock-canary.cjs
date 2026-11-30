@@ -75,8 +75,11 @@ function baseReport(overrides) {
  * @returns {void} Returns to the caller; the process exits after pending I/O.
  */
 function emit(report, exitCode) {
-  process.stdout.write(JSON.stringify(report) + "\n");
-  process.exitCode = exitCode;
+  // A synchronous write preserves large JSON reports on slow CI pipes. The
+  // immediate exit is intentional: the Windows preload hook must stop Node
+  // from trying to execute the unresolved engine subcommand as its entrypoint.
+  require("node:fs").writeSync(1, JSON.stringify(report) + "\n");
+  process.exit(exitCode);
 }
 
 /**
