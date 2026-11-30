@@ -122,7 +122,7 @@ export function resolveInstalledPackage(name, parentDir) {
  */
 export function getDependencyTree(cwd = process.cwd()) {
   const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-  const stdout = execFileSync(npmCmd, ["ls", "--omit=dev", "--json", "--all"], {
+  const stdout = execFileSync(npmCmd, ["ls", "--package-lock-only", "--omit=dev", "--json", "--all"], {
     cwd,
     encoding: "utf8",
     maxBuffer: 20 * 1024 * 1024,

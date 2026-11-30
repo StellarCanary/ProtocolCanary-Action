@@ -175,6 +175,7 @@ describe("auditDependencyTree", () => {
   });
 
   it("excludes development-only and dev-optional transitive packages", () => {
+    const optionalPeer = { version: "1.33.0", devOptional: true };
     const audit = auditDependencyTree(
       {
         name: "root",
@@ -186,9 +187,7 @@ describe("auditDependencyTree", () => {
               bundler: {
                 version: "7.3.8",
                 dev: true,
-                dependencies: {
-                  optionalPeer: { version: "1.33.0", devOptional: true },
-                },
+                dependencies: { optionalPeer },
               },
             },
           },
