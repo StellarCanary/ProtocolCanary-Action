@@ -1,8 +1,8 @@
 {
-  "measuredAt": "2026-11-30",
-  "committedBundleBytes": 2158642,
+  "measuredAt": "2026-12-03",
+  "committedBundleBytes": 2184028,
   "sizeBudgetBytes": 2200030,
-  "sizeBudgetNote": "Committed dist/index.js is 2,158,642 bytes measured on 2026-11-30. The 2,200,030-byte budget leaves 41,388 bytes of headroom. The measured bundle includes Node 20 compatibility, Windows stream-close handling, and retryable cleanup of temporary directories.",
+  "sizeBudgetNote": "Committed dist/index.js is 2,184,028 bytes measured on 2026-12-03. The 2,200,030-byte budget leaves 16,002 bytes of headroom. The measured bundle includes Node 20 compatibility, Windows stream-close handling, retryable cleanup of temporary directories, and security-patched transitive dependency overrides.",
   "allowedUrlHosts": [
     {
       "host": "127.0.0.1",
