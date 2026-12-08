@@ -44,5 +44,11 @@
     "vitest": "^4.1.12",
     "yaml": "2.9.1",
     "vite": "^7.3.8"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "fast-xml-parser": "^5.12.1",
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.8"
   }
 }
