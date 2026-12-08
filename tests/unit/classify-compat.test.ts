@@ -1,5 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck - untyped .mjs module
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   classifyCell,
@@ -261,6 +263,91 @@ describe("classifyCell", () => {
         expectations,
       );
       expect(result.classification).toBe("unexpected-failure");
+    });
+
+    it("classifies the v0.1.1 + main ScVal parser failure as expected-incompatible using docs/compat-expectations.json", () => {
+      const expectations = JSON.parse(
+        fs.readFileSync(
+          path.resolve(__dirname, "../../docs/compat-expectations.json"),
+          "utf8",
+        ),
+      ) as ExpectationEntry[];
+      const result = classifyCell(
+        {
+          ...BASE_FACTS,
+          engineRef: "v0.1.1",
+          packRef: "main",
+          checkOutcome: "completed",
+          checkExitCode: 2,
+          actionStatus: null,
+          cliFailureKind: "fixture-parse",
+          passed: null,
+          failures: null,
+          warnings: null,
+          errors: null,
+          replayedCount: null,
+          total: null,
+          firstDiagnostic: 'Error: unsupported XDR type name "ScVal"',
+          evidenceFiles: ["stderr.txt", "exit-code.txt"],
+        },
+        expectations,
+      );
+      expect(result.classification).toBe("expected-incompatible");
+      expect(result.reason).toContain("ScVal");
+
+      const v020Result = classifyCell(
+        {
+          ...BASE_FACTS,
+          engineRef: "v0.2.0",
+          packRef: "main",
+          checkOutcome: "completed",
+          checkExitCode: 2,
+          actionStatus: null,
+          cliFailureKind: "fixture-parse",
+          passed: null,
+          failures: null,
+          warnings: null,
+          errors: null,
+          replayedCount: null,
+          total: null,
+          firstDiagnostic: 'Error: unsupported XDR type name "LedgerEntry"',
+          evidenceFiles: ["stderr.txt", "exit-code.txt"],
+        },
+        expectations,
+      );
+      expect(v020Result.classification).toBe("expected-incompatible");
+      expect(v020Result.reason).toContain("LedgerEntry");
+    });
+
+    it("does not accept a different parser failure signature for v0.1.1 + main", () => {
+      const expectations = JSON.parse(
+        fs.readFileSync(
+          path.resolve(__dirname, "../../docs/compat-expectations.json"),
+          "utf8",
+        ),
+      ) as ExpectationEntry[];
+      const result = classifyCell(
+        {
+          ...BASE_FACTS,
+          engineRef: "v0.1.1",
+          packRef: "main",
+          checkOutcome: "completed",
+          checkExitCode: 2,
+          actionStatus: null,
+          cliFailureKind: "fixture-parse",
+          passed: null,
+          failures: null,
+          warnings: null,
+          errors: null,
+          replayedCount: null,
+          total: null,
+          firstDiagnostic: 'Error: unsupported XDR type name "LedgerEntry"',
+          evidenceFiles: ["stderr.txt", "exit-code.txt"],
+        },
+        expectations,
+      );
+      expect(result.classification).toBe("unexpected-failure");
+      expect(result.reason).toContain("unsupported XDR type name \"LedgerEntry\"");
     });
 
     it("does not match a failure expectation against a warning status", () => {
