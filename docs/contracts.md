@@ -22,21 +22,26 @@ incomplete or waits on a CLI release. The table separates the two.
 
 ## Engine exit codes
 
-The engine (`stellar-canary`) exits with one of the following codes. The Action
-maps each code to a workflow outcome; the mapping is implemented in `action.yml`
-and tested by `tests/unit/exit-codes.test.ts`.
+The engine (`stellar-canary`) exits with the following codes, described by
+`describeExitCode` in `src/output.ts`. The mappings are tested in
+`tests/unit/output.test.ts`, `tests/unit/errors-hierarchy-mapping.test.ts`, and
+`tests/integration/real-engine-exit-codes.test.ts`.
 
-| Exit code | Meaning | Action behaviour |
+| Exit code | Category | Meaning |
 |---|---|---|
-| `0` | Pass — all checks ran and passed. | Sets `status=pass`; does not fail the job unless `fail-on-warning` applies. |
-| `1` | Fail — one or more checks produced a failure result. | Sets `status=fail`; fails the job. |
-| `2` | Usage / configuration error — the CLI was invoked incorrectly or rejected the config. | Sets `status=execution-failed`; fails the job. Exit code 2 is also produced in 0.2.0+ when no fixture applies and `--allow-empty` was not passed. |
-| `3` | Execution error — the CLI ran but could not complete (e.g. the project root was unreadable or an RPC endpoint was unreachable). | Sets `status=execution-failed`; fails the job. |
-| `4` | Protocol mismatch — the target protocol differs from the protocol observed on the network. Added in v0.2.0. | Sets `status=execution-failed`; fails the job. |
-| `5` | Missing binary — the requested `stellar-canary` binary could not be found after installation. | Sets `status=execution-failed`; fails the job. |
+| `0` | `pass` | Every applicable check passed. |
+| `1` | `compatibility_failure` | A fixture compatibility assertion failed. |
+| `2` | `configuration_error` | The invocation was unusable or no check applied, so no checks ran. |
+| `3` | `execution_error` | A check hit an XDR, RPC, or Soroban execution problem. |
+| `4` | `invalid_fixture` | A fixture failed to load or validate, so the run never started. |
+| `5` | `internal_error` | An internal error unrelated to configuration, fixtures, or compatibility surfaces occurred. |
+| `6` | `verification_failure` | Fixture verification failed against authoritative ledger or RPC evidence. |
 
-Any exit code not listed above (including negative values or codes above 5) is
-treated as an execution error equivalent to exit code 3.
+Any other code, including negative values and codes above 6, has category
+`unknown` and an unrecognized-exit-code diagnostic. A nonzero engine exit fails
+the job. When a valid report is available, `status` comes from that report;
+when execution fails or the report cannot be parsed, it is `execution-failed`.
+A zero exit can still fail the job under the Action's warning and coverage policies.
 
 ## Execution receipt fields
 
