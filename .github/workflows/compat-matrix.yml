@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       engine-refs:
-        description: "Engine refs to test (comma-separated, e.g. v0.1.1,v0.2.0)"
+        description: "Engine refs to test (comma-separated, e.g. v0.1.1,v0.2.0,v0.3.0)"
         type: string
         required: false
-        default: "v0.1.1,v0.2.0"
+        default: "v0.1.1,v0.2.0,v0.3.0"
       pack-refs:
         description: "Fixture pack refs to test (comma-separated, e.g. protocol-28,main)"
         type: string

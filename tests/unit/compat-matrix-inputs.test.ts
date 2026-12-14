@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { parseDocument } from "yaml";
 import { describe, expect, it } from "vitest";
 import {
   buildMatrix,
@@ -10,6 +14,14 @@ import {
 } from "../../scripts/compat-matrix-inputs.mjs";
 
 describe("compatibility matrix inputs", () => {
+  it("keeps manual dispatch defaults in sync with scheduled runs", () => {
+    const file = join(__dirname, "../../.github/workflows/compat-matrix.yml");
+    const workflow = parseDocument(readFileSync(file, "utf8"));
+    const inputs = ["on", "workflow_dispatch", "inputs"];
+    expect(workflow.getIn([...inputs, "engine-refs", "default"])).toBe(DEFAULT_ENGINE_REFS.join(","));
+    expect(workflow.getIn([...inputs, "pack-refs", "default"])).toBe(DEFAULT_PACK_REFS.join(","));
+  });
+
   it("uses the documented defaults for scheduled runs", () => {
     const matrix = matrixForEvent("schedule", "", "");
     expect(matrix.include).toHaveLength(6);
