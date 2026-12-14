@@ -1062,6 +1062,23 @@ describe("run", () => {
       expect(setOutputMock).toHaveBeenCalledWith("engine-version", "");
     });
   });
+  it.each(["relative", "absolute"])("forwards the validated %s fixtures path with a project root", async (kind) => {
+    const workingDirectory = path.join(runnerTemp, "project");
+    fs.mkdirSync(workingDirectory);
+    const expected = path.join(kind === "relative" ? workingDirectory : runnerTemp, "pack");
+    fs.mkdirSync(expected);
+    const fixturesDir = kind === "relative" ? "pack" : expected;
+    getInputsMock.mockReturnValue({ ...INPUTS, workingDirectory, fixturesDir });
+    runCheckMock.mockResolvedValueOnce({ exitCode: 0, signal: null, stdout: JSON.stringify(PASS_REPORT), stderr: "" });
+
+    await run();
+
+    expect(setFailedMock).not.toHaveBeenCalled();
+    const args = runCheckMock.mock.calls[0]?.[1] ?? [];
+    expect(args[args.indexOf("--project-root") + 1]).toBe(workingDirectory);
+    expect(args[args.indexOf("--fixtures-dir") + 1]).toBe(expected);
+  });
+
   // #400: fixtures-dir is validated after input parsing and before version
   // resolution or installation. The regression test is the execution-order
   // one: under the original behavior, a missing fixtures directory went

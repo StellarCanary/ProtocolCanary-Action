@@ -107,6 +107,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Resolve relative `fixtures-dir` paths under `working-directory` and pass
+  the same absolute path to the engine that the Action checked before installation.
+
 - A run that reaches its `timeout-minutes` bound now ends even when the Canary
   process leaves its standard streams open. `runCheck` settles on the child's
   `close`, and a pipe stays open while *any* process holds a write end to it,

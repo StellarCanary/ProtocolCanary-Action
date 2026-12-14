@@ -1092,6 +1092,16 @@ describe("validateFixturesDir (#400)", () => {
     clearInputs();
   });
 
+  it("resolves relative paths from the selected directory and preserves absolute paths", () => {
+    const project = path.join(root, "project");
+    const fixtures = path.join(project, "fixtures");
+    fs.mkdirSync(fixtures, { recursive: true });
+
+    expect(validateFixturesDir("fixtures", false, project)).toBe(fixtures);
+    expect(validateFixturesDir(root, false, project)).toBe(root);
+    expect(() => validateFixturesDir("missing", false, project)).toThrow(path.join(project, "missing"));
+  });
+
   it("accepts an existing directory and returns the resolved absolute path", () => {
     const dir = path.join(root, "fixtures");
     fs.mkdirSync(dir);

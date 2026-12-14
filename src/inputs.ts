@@ -818,8 +818,8 @@ function parseWorkingDirectory(raw: string): string {
  * mistyped path fails the job in milliseconds instead of after a full
  * `cargo install`.
  *
- * The path is resolved against the current working directory — the same
- * working directory the CLI reads `--fixtures-dir` from — and stat'ed in
+ * The path is resolved against the configured working directory (defaulting
+ * to the current directory for standalone callers) and stat'ed in
  * its normalized form, so `..` segments and relative input can never make
  * the validated path differ from the forwarded one. `fs.statSync` follows
  * symbolic links, so a dangling symlink is indistinguishable from a missing
@@ -839,8 +839,8 @@ function parseWorkingDirectory(raw: string): string {
  * {@link InvalidInputError} when the path is not an existing directory and
  * `allowEmpty` is false.
  */
-export function validateFixturesDir(fixturesDir: string, allowEmpty: boolean): string {
-  const resolved = path.resolve(fixturesDir);
+export function validateFixturesDir(fixturesDir: string, allowEmpty: boolean, workingDirectory = process.cwd()): string {
+  const resolved = path.resolve(workingDirectory, fixturesDir);
   let stats: fs.Stats;
   try {
     stats = fs.statSync(resolved);

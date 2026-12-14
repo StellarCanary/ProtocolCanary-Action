@@ -202,8 +202,9 @@ export async function run(): Promise<void> {
   // install`. Routed through the execution-failure handler so the error
   // reaches the annotation, the job summary, and the failure outputs exactly
   // like every other reason Canary could not be executed.
+  let fixturesDir: string;
   try {
-    validateFixturesDir(inputs.fixturesDir, inputs.allowEmpty);
+    fixturesDir = validateFixturesDir(inputs.fixturesDir, inputs.allowEmpty, inputs.workingDirectory);
   } catch (error) {
     await handleExecutionFailure(describeError(error), "", inputs.annotations, "");
     return;
@@ -272,7 +273,7 @@ export async function run(): Promise<void> {
   core.info("Running compatibility checks...");
 
   // Build the engine arguments for the reproduction command display
-  const engineArgs = buildCheckArgs(inputs, resolved.version);
+  const engineArgs = buildCheckArgs({ ...inputs, fixturesDir }, resolved.version);
 
   let execution;
   try {
