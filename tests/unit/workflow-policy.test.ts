@@ -3,6 +3,7 @@ import * as path from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { DEFAULT_ENGINE_REFS } from "../../scripts/compat-matrix-inputs.mjs";
 
 /**
  * #408: Workflow security and pinning policy tests.
@@ -128,6 +129,14 @@ interface WorkflowDocument {
   readonly jobs?: Record<string, WorkflowJob>;
 }
 
+interface DispatchWorkflowDocument extends WorkflowDocument {
+  readonly on?: {
+    readonly workflow_dispatch?: {
+      readonly inputs?: Record<string, { readonly default?: string }>;
+    };
+  };
+}
+
 /**
  * Scopes that no job may ever receive, cataloged or not. The repository's
  * security model keeps the canary path off these capabilities entirely, and
@@ -233,6 +242,16 @@ function getCheckoutLineNumbers(content: string, start: number, end: number): nu
 function isWriteScope(value: string | undefined): boolean {
   return value === "write";
 }
+
+describe("compatibility matrix workflow defaults", () => {
+  it("keeps the manual Engine refs aligned with the parser defaults", () => {
+    const workflow = getWorkflowFiles().find((entry) => entry.filename === "compat-matrix.yml");
+    expect(workflow, "compat-matrix.yml is missing").toBeDefined();
+    const document = parseWorkflow("compat-matrix.yml", workflow?.content ?? "") as DispatchWorkflowDocument;
+
+    expect(document.on?.workflow_dispatch?.inputs?.["engine-refs"]?.default).toBe(DEFAULT_ENGINE_REFS.join(","));
+  });
+});
 
 describe("workflow job-level permissions and checkout credentials (#618)", () => {
   const workflows = getWorkflowFiles().map((workflow) => ({
