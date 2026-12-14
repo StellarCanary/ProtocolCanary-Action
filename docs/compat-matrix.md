@@ -18,6 +18,26 @@ This matrix builds and calls the Engine CLI directly. It does not load `action.y
 
 `.github/workflows/engine-compat.yml` separately runs `tests/integration/real-engine.test.ts`, which calls the Action's `run()` function with real Engine binaries and a small Action-owned offline XDR fixture. `.github/workflows/weekly-live.yml` separately invokes the composite Action with an external Fixtures checkout and live networks. Neither workflow exercises every pair selected by this matrix. Per-pair Action-wrapper integration remains separate maintenance work.
 
+## Default matrix and Engine v0.3.0 results
+
+Scheduled runs and the manual dispatch defaults pair each Engine release
+(`v0.1.1`, `v0.2.0`, `v0.3.0`) with both Fixtures refs (`protocol-28`, `main`).
+
+In [run 47823084447](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/47823084447),
+Engine [`v0.3.0`](https://github.com/StellarCanary/Protocol-Canary/commit/464c45d1bb100a009bb9dab9847c2c89ad033ab2)
+passed both Protocol 28 offline XDR cells with no replayed checks:
+
+| Fixtures ref | Resolved commit | XDR checks passed | Skipped (RPC and Soroban) |
+|---|---|---|---|
+| `protocol-28` | [`75ec2c2`](https://github.com/StellarCanary/ProtocolCanary-Fixtures/commit/75ec2c293a44f09d9c8c1f76722a24a2334ac20a) | 3/3 | 2 |
+| `main` | [`242107c`](https://github.com/StellarCanary/ProtocolCanary-Fixtures/commit/242107c5735a48cbc34888a5147200537fa86466) | 192/192 | 7 |
+
+The overall run failed because `v0.1.1` rejected a `ScVal` fixture on `main`.
+Both `v0.3.0` cells were classified as `supported`. Passing cells have no
+entry in the failure registry. These results cover only the commits and
+checks shown above. Later revisions of `main` and live networks require
+separate verification.
+
 ## Verified compatibility limits
 
 Protocol 28 is now served by Testnet as protocol 29. Before the offline config was added, run [41446142522](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/41446142522) recorded the `protocolVersion` assertion expecting 28 and observing 29 for both released Engines. The cause was the matrix's default live CLI configuration, not a runner outage. The XDR-only config prevents that live assertion from running in this matrix; live network status remains separate.
@@ -26,7 +46,7 @@ Fixtures `main` contains `protocol-28/soroban/p28-soroban-sim-error-arg-type.tom
 
 This is a real historical Engine limitation and a fixture-contract version mismatch when those older releases are paired with Fixtures `main`. It is not a runner outage, and the fixture is valid for the newer Engine that implements its declared argument kind. The immutable `protocol-28` tag predates this fixture. The canonical fixture has not been changed. The current offline-XDR matrix disables Soroban, so it does not test this Soroban limitation. The earlier run's parser diagnostics are preserved as evidence; no expectation was added to turn the result green.
 
-Fixtures `main` also contains the XDR fixture `p28-xdr-ledger-entry-account-truncated.toml`, added in Fixtures commit [`0831377d49fa61ef58d354ababeae6fab26660f6`](https://github.com/StellarCanary/ProtocolCanary-Fixtures/commit/0831377d49fa61ef58d354ababeae6fab26660f6) on 2026-10-22. Engine main added `LedgerEntry` XDR support in commit [`695080be77cc06077393a305a6f5a5b346847525`](https://github.com/StellarCanary/Protocol-Canary/commit/695080be77cc06077393a305a6f5a5b346847525) on 2026-10-15, after the `v0.1.1` and `v0.2.0` release commits. In run [41452363927](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/41452363927), both releases built successfully, then rejected this fixture before running checks with `unsupported XDR type name "LedgerEntry"`. This is a verified historical Engine limitation for the moving `main` pack, not infrastructure failure. The fixture is unchanged. Two exact `execution-failed` expectations record these observed Engine/Fixtures ref pairs and their diagnostic signature; if either pair stops producing that diagnostic, it will classify as an unexpected pass or failure and require review.
+Fixtures `main` also contains the XDR fixture `p28-xdr-ledger-entry-account-truncated.toml`, added in Fixtures commit [`0831377d49fa61ef58d354ababeae6fab26660f6`](https://github.com/StellarCanary/ProtocolCanary-Fixtures/commit/0831377d49fa61ef58d354ababeae6fab26660f6) on 2026-10-22. Engine main added `LedgerEntry` XDR support in commit [`695080be77cc06077393a305a6f5a5b346847525`](https://github.com/StellarCanary/Protocol-Canary/commit/695080be77cc06077393a305a6f5a5b346847525) on 2026-10-15, after the `v0.1.1` and `v0.2.0` release commits. In run [41452363927](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/41452363927), both releases built successfully, then rejected this fixture before running checks with `unsupported XDR type name "LedgerEntry"`. This is a verified historical Engine limitation for the moving `main` pack, not infrastructure failure.
 
 ## Classifications
 
@@ -43,7 +63,7 @@ Each cell receives one classification:
 
 A deterministic fixture parse error such as `unsupported arg kind "i128"` or `unsupported XDR type name "LedgerEntry"` is not classified as infrastructure. The classifier recognizes it only when the raw stderr, nonzero CLI exit code, and missing usable report agree. The artifact retains the report file, stderr, exit code, build stdout and build stderr. The collector rechecks that the reported failure kind matches those raw files. Other missing or malformed report evidence remains infrastructure because compatibility cannot be determined from it.
 
-The expectation registry is `docs/compat-expectations.json`. Entries require observed refs, status, diagnostic signature, run URL, date and reason. Its two current entries cover only the observed `LedgerEntry` parser rejection for `v0.1.1`/`main` and `v0.2.0`/`main`, backed by run [41452363927](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/41452363927). Do not add an expectation merely to make a run green.
+The expectation registry is `docs/compat-expectations.json`. Entries require observed refs, status, diagnostic signature, run URL, date and reason. For Fixtures `main`, the registry records the `ScVal` rejection for `v0.1.1` ([run 46423749219](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/46423749219)) and the `LedgerEntry` rejection for `v0.2.0` ([run 41452363927](https://github.com/StellarCanary/ProtocolCanary-Action/actions/runs/41452363927)). Do not add an expectation merely to make a run green.
 
 ## Failure and collection behavior
 
@@ -75,6 +95,7 @@ record.
 |---|---|---|---|
 | `v0.1.1` | 28 | v1 | Protocol 28 offline XDR only. Rejects `LedgerEntry` and `i128` fixtures absent from the `protocol-28` tag. See [verified compatibility limits](#verified-compatibility-limits). |
 | `v0.2.0` | 28 | v1 | Protocol 28 offline XDR only. Same `LedgerEntry` / `i128` limits as `v0.1.1`. Adds optional `source` field to results and a result cache. `--allow-empty` required for no-fixture invocations. |
+| `v0.3.0` | 28 | Untested by this matrix | [Both default packs passed offline XDR checks](#default-matrix-and-engine-v030-results). |
 | `main` (HEAD) | 28, 29 | v1 | Adds `LedgerEntry` and `i128` support; tested against Fixtures `main`. Live protocol 29 tested separately via `weekly-live.yml`. Not a release; use a pinned commit sha. |
 
 ### CLI flag changes between engine releases
