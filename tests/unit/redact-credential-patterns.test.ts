@@ -75,6 +75,37 @@ describe("credentials embedded in URLs", () => {
   it("keeps a credential-free URL untouched", () => {
     expect(redact("GET https://example.com/report")).toBe("GET https://example.com/report");
   });
+
+  it("redacts userinfo and query/fragment secrets in wss:// URLs (#885)", () => {
+    expect(redact("connect wss://rpcuser:s3cr3tPass@rpc.example.com:443/ws?api_key=abc123")).toBe(
+      "connect wss://" + REDACTED + "@rpc.example.com:443/ws?" + REDACTED,
+    );
+    expect(redact("WSS://tokenOnly@stream.example.com/events#session=xyz")).toBe(
+      "WSS://" + REDACTED + "@stream.example.com/events?" + REDACTED,
+    );
+    expect(redact("endpoint wss://soroban-testnet.stellar.org/ws ready")).toBe(
+      "endpoint wss://soroban-testnet.stellar.org/ws ready",
+    );
+  });
+
+  it("redacts userinfo and query/fragment secrets in socks5:// and socks5h:// URLs (#885)", () => {
+    expect(redact("proxy socks5://proxyuser:pa55word@proxy.example.com:1080")).toBe(
+      "proxy socks5://" + REDACTED + "@proxy.example.com:1080",
+    );
+    expect(redact("proxy 'socks5h://user:secret@proxy.internal:1080/path?token=1' failed")).toBe(
+      "proxy 'socks5h://" + REDACTED + "@proxy.internal:1080/path?" + REDACTED + "' failed",
+    );
+    expect(redact("SOCKS5H://onlyuser@proxy.internal:1080#frag")).toBe(
+      "SOCKS5H://" + REDACTED + "@proxy.internal:1080?" + REDACTED,
+    );
+    expect(redact("using socks5://proxy.example.com:1080 and socks5h://proxy.example.com:1080")).toBe(
+      "using socks5://proxy.example.com:1080 and socks5h://proxy.example.com:1080",
+    );
+  });
+
+  it("does not treat arbitrary unknown schemes as network URLs (#885)", () => {
+    expect(redact("customscheme://label@item/path")).toBe("customscheme://label@item/path");
+  });
 });
 
 describe("mixed and benign log text", () => {

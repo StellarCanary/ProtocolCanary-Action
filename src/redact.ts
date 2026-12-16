@@ -48,9 +48,9 @@ const SENSITIVE_ENV_NAME = /(TOKEN|SECRET|KEY|PASSWORD|PASSWD|PASSPHRASE|AUTH|CR
  * mangle unrelated text without protecting a realistic secret. */
 const MIN_ENV_VALUE_LENGTH = 8;
 
-/** Matches an absolute http(s) URL, stopping at whitespace, quotes, or the
- * backtick that often wraps a URL in a log line. */
-const URL_PATTERN = /\bhttps?:\/\/[^\s"'<>`]+/gi;
+/** Matches an absolute http(s), secure WebSocket (wss), or SOCKS5 URL, stopping
+ * at whitespace, quotes, or the backtick that often wraps a URL in a log line. */
+const URL_PATTERN = /\b(?:https?|wss|socks5h?):\/\/[^\s"'<>`]+/gi;
 
 /** Escapes a literal string so it can be embedded in a regular expression. */
 function escapeRegExp(value: string): string {
