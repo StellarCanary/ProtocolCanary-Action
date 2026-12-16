@@ -9,7 +9,7 @@ vi.mock("@actions/artifact", () => ({
 }));
 
 import type { ArtifactUploadOutcome } from "../../src/artifact";
-import { ARTIFACT_NAME, RECEIPT_ARTIFACT_PREFIX, fallbackArtifactName, isArtifactNameCollision, receiptArtifactName, uploadReceipt, uploadReport } from "../../src/artifact";
+import { ARTIFACT_NAME, MAX_DIFFERENTIATOR_LENGTH, RECEIPT_ARTIFACT_PREFIX, fallbackArtifactName, isArtifactNameCollision, receiptArtifactName, sanitizeDifferentiator, uploadReceipt, uploadReport } from "../../src/artifact";
 
 const REPORT_PATH = "/tmp/stellar-canary-report.json";
 const REPORT_DIR = "/tmp";
@@ -341,6 +341,37 @@ describe("fallbackArtifactName", () => {
       expect(name).not.toBe(ARTIFACT_NAME);
       expect(name).not.toBe(`${ARTIFACT_NAME}-`);
     }
+  });
+
+  it("normalizes dot-only differentiators to empty and falls back to a unique artifact name (#847)", () => {
+    for (const dotInput of [".", "..", "...", "  .  ", "  ..  ", "--.--", "---..---"]) {
+      expect(sanitizeDifferentiator(dotInput)).toBe("");
+      const name = fallbackArtifactName(dotInput);
+      expect(name).toMatch(new RegExp(`^${ARTIFACT_NAME}-[a-z0-9]+-[a-z0-9]+$`));
+      expect(name).not.toBe(`${ARTIFACT_NAME}-.`);
+      expect(name).not.toBe(`${ARTIFACT_NAME}-..`);
+    }
+  });
+
+  it("caps overlong differentiators at MAX_DIFFERENTIATOR_LENGTH and strips trailing hyphens after truncation (#847)", () => {
+    const exact64 = "a".repeat(MAX_DIFFERENTIATOR_LENGTH);
+    expect(sanitizeDifferentiator(exact64)).toBe(exact64);
+
+    const overlong = "protocol-28-".repeat(10);
+    const sanitized = sanitizeDifferentiator(overlong);
+    expect(sanitized.length).toBeLessThanOrEqual(MAX_DIFFERENTIATOR_LENGTH);
+    expect(sanitized.endsWith("-")).toBe(false);
+    expect(fallbackArtifactName(overlong)).toBe(`${ARTIFACT_NAME}-${sanitized}`);
+
+    // Boundary where character 64 (or 63..64) lands directly on hyphen separators
+    const boundaryHyphen = `${"x".repeat(MAX_DIFFERENTIATOR_LENGTH - 1)}-trailing-segment`;
+    const boundedHyphen = sanitizeDifferentiator(boundaryHyphen);
+    expect(boundedHyphen).toBe("x".repeat(MAX_DIFFERENTIATOR_LENGTH - 1));
+    expect(boundedHyphen.endsWith("-")).toBe(false);
+
+    // Boundary where truncating + stripping trailing hyphens leaves only dots
+    const dotsBeforeHyphens = `..${"-".repeat(MAX_DIFFERENTIATOR_LENGTH)}suffix`;
+    expect(sanitizeDifferentiator(dotsBeforeHyphens)).toBe("");
   });
 });
 

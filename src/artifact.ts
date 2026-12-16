@@ -36,16 +36,32 @@ export interface ArtifactUploadOutcome {
 }
 
 /**
- * Reduces a caller-supplied differentiator (for example the resolved
- * protocol/network) to a value that is valid inside a GitHub artifact
- * name. GitHub permits alphanumerics, `-`, `_`, and `.`; everything else
- * collapses to `-`.
+ * Maximum length of a sanitized artifact-name differentiator suffix (#847).
+ * Keeps fallback and retry artifact names readable and well within GitHub
+ * artifact service limits even when callers supply verbose matrix labels.
  */
-function sanitizeDifferentiator(value: string): string {
-  return value
+export const MAX_DIFFERENTIATOR_LENGTH = 64;
+
+/**
+ * Reduces a caller-supplied differentiator (for example the resolved
+ * protocol/network) to a bounded value that is valid inside a GitHub artifact
+ * name. GitHub permits alphanumerics, `-`, `_`, and `.`; everything else
+ * collapses to `-`. Dot-only values (`.`, `..`, etc.) normalize to `""`, and
+ * overlong suffixes are capped at {@link MAX_DIFFERENTIATOR_LENGTH} without
+ * leaving a trailing `-` separator (#847).
+ */
+export function sanitizeDifferentiator(value: string): string {
+  const normalized = value
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
+  if (normalized === "" || /^\.+$/.test(normalized)) {
+    return "";
+  }
+  const bounded = normalized
+    .slice(0, MAX_DIFFERENTIATOR_LENGTH)
+    .replace(/-+$/g, "");
+  return /^\.+$/.test(bounded) ? "" : bounded;
 }
 
 /**
@@ -184,9 +200,9 @@ export async function uploadReport(
  * never empty or colliding with itself.
  */
 export function receiptArtifactName(runId: string | undefined): string {
-  const id = runId?.trim() ?? "";
-  if (id !== "") {
-    return `${RECEIPT_ARTIFACT_PREFIX}-${sanitizeDifferentiator(id)}`;
+  const suffix = runId === undefined ? "" : sanitizeDifferentiator(runId);
+  if (suffix !== "") {
+    return `${RECEIPT_ARTIFACT_PREFIX}-${suffix}`;
   }
   const unique = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   return `${RECEIPT_ARTIFACT_PREFIX}-${unique}`;
