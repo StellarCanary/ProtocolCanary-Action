@@ -3,6 +3,7 @@ import * as core from "@actions/core";
 import { InvalidInputError } from "./errors";
 import { MAX_API_RESPONSE_BYTES } from "./http-response";
 import { GitHubRequestError, githubFetch } from "./github";
+import { isExactGithubApiUrl, parseSafeHttpsUrl } from "./safe-url";
 import { resolveGithubToken } from "./inputs";
 
 /**
@@ -258,6 +259,8 @@ function resolveToken(explicitToken: string | undefined): string | undefined {
  *
  *   <https://api.github.com/...&page=2>; rel="next", <...&page=5>; rel="last"
  */
+const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/i;
+
 function parseNextLink(header: string | string[] | undefined): string | undefined {
   const value = Array.isArray(header) ? header.join(",") : header;
   if (value === undefined || value === "") {
@@ -266,7 +269,21 @@ function parseNextLink(header: string | string[] | undefined): string | undefine
   for (const part of value.split(",")) {
     const match = /<([^>]+)>\s*;\s*rel="next"/.exec(part);
     if (match !== null) {
-      return match[1];
+      const candidate = match[1];
+      if (candidate === undefined) {
+        return undefined;
+      }
+      const parsed = parseSafeHttpsUrl(candidate);
+      if (parsed.url === undefined) {
+        throw new GitHubRequestError(`refusing unsafe GitHub URL ${candidate}: ${parsed.reason}`, "http");
+      }
+      if (!isExactGithubApiUrl(candidate)) {
+        throw new GitHubRequestError(
+          `refusing unsafe GitHub URL ${candidate}: pagination host must be api.github.com`,
+          "http",
+        );
+      }
+      return candidate;
     }
   }
   return undefined;
@@ -302,8 +319,11 @@ async function resolveTagCommit(tag: string, explicitToken: string | undefined):
   for (let page = 0; page < MAX_TAG_PAGES && url !== undefined; page++) {
     const { tags, next } = await fetchTagsPage(url, token);
     const match = tags.find((entry) => entry.name === tag);
-    const sha = match?.commit?.sha;
-    if (typeof sha === "string" && sha.length > 0) {
+    if (match !== undefined) {
+      const sha = match.commit?.sha;
+      if (typeof sha !== "string" || !COMMIT_SHA_PATTERN.test(sha)) {
+        throw new Error(`invalid commit sha for tag ${tag}`);
+      }
       return sha;
     }
     url = next;
