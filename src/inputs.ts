@@ -839,8 +839,13 @@ function parseWorkingDirectory(raw: string): string {
  * {@link InvalidInputError} when the path is not an existing directory and
  * `allowEmpty` is false.
  */
-export function validateFixturesDir(fixturesDir: string, allowEmpty: boolean): string {
-  const resolved = path.resolve(fixturesDir);
+export function validateFixturesDir(
+  fixturesDir: string,
+  allowEmpty: boolean,
+  workingDirectory?: string,
+): string {
+  const base = workingDirectory ?? process.cwd();
+  const resolved = path.resolve(base, fixturesDir);
   let stats: fs.Stats;
   try {
     stats = fs.statSync(resolved);

@@ -203,7 +203,12 @@ export async function run(): Promise<void> {
   // reaches the annotation, the job summary, and the failure outputs exactly
   // like every other reason Canary could not be executed.
   try {
-    validateFixturesDir(inputs.fixturesDir, inputs.allowEmpty);
+    const resolvedFixturesDir = validateFixturesDir(
+      inputs.fixturesDir,
+      inputs.allowEmpty,
+      inputs.workingDirectory,
+    );
+    inputs = { ...inputs, fixturesDir: resolvedFixturesDir };
   } catch (error) {
     await handleExecutionFailure(describeError(error), "", inputs.annotations, "");
     return;
