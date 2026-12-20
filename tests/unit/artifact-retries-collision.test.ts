@@ -310,21 +310,43 @@ describe("uploadReceipt (#749)", () => {
     expect(uploadArtifactMock).toHaveBeenCalledWith(expectedName, [RECEIPT_PATH], REPORT_DIR);
   });
 
-  it("retries once under a unique suffix when the run-scoped name is taken", async () => {
+  it("retries with bounded attempts when receipt name collisions occur (#850)", async () => {
     process.env.GITHUB_RUN_ID = "98765";
     uploadArtifactMock
+      .mockRejectedValueOnce(conflictError())
       .mockRejectedValueOnce(conflictError())
       .mockResolvedValueOnce({ id: 10, size: 10 });
 
     const outcome = await uploadReceipt(RECEIPT_PATH);
 
     const names = uploadedNames();
-    expect(names).toHaveLength(2);
+    expect(names).toHaveLength(3);
     expect(names[0]).toBe(`${RECEIPT_ARTIFACT_PREFIX}-98765`);
-    expect(names[1]).toMatch(
-      new RegExp(`^${RECEIPT_ARTIFACT_PREFIX}-98765-${UNIQUE_SUFFIX}$`),
-    );
-    expect(outcome).toEqual({ uploaded: true, name: names[1], id: 10 });
+    expect(names[1]).toMatch(new RegExp(`^${RECEIPT_ARTIFACT_PREFIX}-98765-${UNIQUE_SUFFIX}$`));
+    expect(names[2]).toMatch(new RegExp(`^${RECEIPT_ARTIFACT_PREFIX}-98765-${UNIQUE_SUFFIX}$`));
+    expect(new Set(names).size).toBe(3);
+    expect(outcome).toEqual({ uploaded: true, name: names[2], id: 10 });
+  });
+
+  it("returns structured failure after exhausting receipt collision retries (#850)", async () => {
+    process.env.GITHUB_RUN_ID = "98765";
+    uploadArtifactMock.mockRejectedValue(conflictError());
+
+    const outcome = await uploadReceipt(RECEIPT_PATH);
+
+    expect(outcome.uploaded).toBe(false);
+    expect(outcome.reason).toContain("409");
+    expect(uploadedNames()).toHaveLength(MAX_REPORT_UPLOAD_ATTEMPTS);
+  });
+
+  it("does not retry receipt upload on non-collision failures (#850)", async () => {
+    process.env.GITHUB_RUN_ID = "98765";
+    uploadArtifactMock.mockRejectedValue(new Error("403 Forbidden"));
+
+    const outcome = await uploadReceipt(RECEIPT_PATH);
+
+    expect(outcome).toEqual({ uploaded: false, reason: "403 Forbidden" });
+    expect(uploadArtifactMock).toHaveBeenCalledTimes(1);
   });
 
   it("forwards retentionDays to the client", async () => {

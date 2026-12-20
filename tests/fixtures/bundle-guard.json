@@ -1,8 +1,8 @@
 {
-  "measuredAt": "2026-12-19",
-  "committedBundleBytes": 2191735,
+  "measuredAt": "2026-12-20",
+  "committedBundleBytes": 2192126,
   "sizeBudgetBytes": 2200030,
-  "sizeBudgetNote": "Committed dist/index.js is 2,191,735 bytes (591,238 bytes gzipped with zlib.gzipSync defaults on Node 24; other zlib builds differ slightly), measured on 2026-12-19 after `npm run build` with the Node 24 target (#799, #801). The 2,200,030-byte budget (maxSizeBytes is the same value) is deliberately unchanged: it leaves 8,295 bytes of headroom, and raising it needs a reason tied to real growth. warningThresholdBytes (2,195,000) sits above the measured size and below the budget, so it flags the first ~3.3 KB of growth while ~5 KB of budget remains. The compressed warning (600,000) and maximum (630,000) still sit above the measured 591,238 bytes and are unchanged. The measured bundle includes Windows stream-close handling, retryable cleanup of temporary directories, and security-patched transitive dependency overrides.",
+  "sizeBudgetNote": "Committed dist/index.js is 2,192,126 bytes (591,356 bytes gzipped with zlib.gzipSync defaults on Node 24; other zlib builds differ slightly), measured on 2026-12-20 after `npm run build` with the Node 24 target (#799, #801). The 2,200,030-byte budget (maxSizeBytes is the same value) is deliberately unchanged: it leaves 7,904 bytes of headroom, and raising it needs a reason tied to real growth. warningThresholdBytes (2,195,000) sits between the measured size and the budget, so it flags the first ~2.9 KB of growth while ~7.9 KB of budget remains; it had fallen below the measured size. The compressed warning (600,000) and maximum (630,000) still sit above the measured 591,356 bytes and are unchanged. The measured bundle includes Windows-safe preinstalled binary deduplication, bounded receipt artifact collision retries, sanitized baseline annotations, and hardened artifact name normalization.",
   "allowedUrlHosts": [
     {
       "host": "127.0.0.1",
@@ -57,8 +57,8 @@
       "from": "@actions/artifact (status page link in the download error message)"
     }
   ],
-  "committedBundleCompressedBytes": 591238,
-  "committedBundleUncompressedBytes": 2191735,
+  "committedBundleCompressedBytes": 591356,
+  "committedBundleUncompressedBytes": 2192126,
   "maxSizeBytes": 2200030,
   "warningThresholdBytes": 2195000,
   "maxCompressedSizeBytes": 630000,

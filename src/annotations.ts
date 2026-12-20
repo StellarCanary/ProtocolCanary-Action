@@ -99,6 +99,10 @@ export function emitExecutionFailureAnnotation(reason: string, diagnostic?: stri
  * recorded for a different target protocol. Kept distinct from the
  * execution-failure annotation because Canary itself ran successfully; the
  * failure is in the comparison input, not the engine.
+ *
+ * The reason is sanitized and bounded with the same diagnostic formatter used
+ * by other annotation helpers, so workflow-command-like text, control/ANSI
+ * sequences, and oversized input cannot inject or bloat annotations.
  */
 export function emitBaselineFailureAnnotation(reason: string): void {
   const detail = formatSafeDiagnosticTail(reason).trim();

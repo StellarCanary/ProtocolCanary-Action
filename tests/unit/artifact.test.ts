@@ -9,7 +9,7 @@ vi.mock("@actions/artifact", () => ({
 }));
 
 import type { ArtifactUploadOutcome } from "../../src/artifact";
-import { ARTIFACT_NAME, RECEIPT_ARTIFACT_PREFIX, fallbackArtifactName, isArtifactNameCollision, receiptArtifactName, uploadReceipt, uploadReport } from "../../src/artifact";
+import { ARTIFACT_NAME, MAX_DIFFERENTIATOR_LENGTH, RECEIPT_ARTIFACT_PREFIX, fallbackArtifactName, isArtifactNameCollision, receiptArtifactName, uploadReceipt, uploadReport } from "../../src/artifact";
 
 const REPORT_PATH = "/tmp/stellar-canary-report.json";
 const REPORT_DIR = "/tmp";
@@ -341,6 +341,33 @@ describe("fallbackArtifactName", () => {
       expect(name).not.toBe(ARTIFACT_NAME);
       expect(name).not.toBe(`${ARTIFACT_NAME}-`);
     }
+  });
+
+  it("normalizes dot-only differentiators to a unique fallback name (#847)", () => {
+    for (const differentiator of [".", "..", "...", " . "]) {
+      const name = fallbackArtifactName(differentiator);
+      expect(name).toMatch(new RegExp(`^${ARTIFACT_NAME}-[a-z0-9]+-[a-z0-9]+$`));
+      expect(name).not.toContain("..");
+      expect(name).not.toBe(`${ARTIFACT_NAME}-.`);
+      expect(name).not.toBe(`${ARTIFACT_NAME}-..`);
+    }
+  });
+
+  it("caps sanitized differentiator length and removes invalid trailing separators (#847)", () => {
+    const long = `protocol-${"a".repeat(MAX_DIFFERENTIATOR_LENGTH + 40)}---end`;
+    const name = fallbackArtifactName(long);
+    const suffix = name.slice(`${ARTIFACT_NAME}-`.length);
+
+    expect(name.startsWith(`${ARTIFACT_NAME}-protocol-`)).toBe(true);
+    expect(suffix.length).toBeLessThanOrEqual(MAX_DIFFERENTIATOR_LENGTH);
+    expect(suffix).not.toMatch(/-$/);
+    expect(name).toMatch(/^[A-Za-z0-9._-]+$/);
+  });
+
+  it("keeps normal differentiators readable after normalization (#847)", () => {
+    expect(fallbackArtifactName("protocol 28 / testnet")).toBe(
+      `${ARTIFACT_NAME}-protocol-28-testnet`,
+    );
   });
 });
 

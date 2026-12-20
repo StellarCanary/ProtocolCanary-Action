@@ -36,16 +36,31 @@ export interface ArtifactUploadOutcome {
 }
 
 /**
+ * Maximum length of a sanitized differentiator suffix. Bounds the final
+ * artifact name while keeping the value readable.
+ */
+export const MAX_DIFFERENTIATOR_LENGTH = 64;
+
+/**
  * Reduces a caller-supplied differentiator (for example the resolved
  * protocol/network) to a value that is valid inside a GitHub artifact
  * name. GitHub permits alphanumerics, `-`, `_`, and `.`; everything else
- * collapses to `-`.
+ * collapses to `-`. Dot-only segments (`.`, `..`) and overlong values are
+ * normalized to a safe bounded form.
  */
 function sanitizeDifferentiator(value: string): string {
-  return value
+  const sanitized = value
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
+  if (sanitized === "" || /^\.+$/.test(sanitized)) {
+    return "";
+  }
+  const bounded = sanitized.slice(0, MAX_DIFFERENTIATOR_LENGTH).replace(/-+$/g, "");
+  if (/^\.+$/.test(bounded)) {
+    return "";
+  }
+  return bounded;
 }
 
 /**
@@ -199,7 +214,7 @@ export function receiptArtifactName(runId: string | undefined): string {
  * logged and reflected in the returned outcome, never thrown, and never
  * change the compatibility result. Because the name embeds the run id it is
  * unique per run already; if a second Action invocation in the *same* run
- * collides on it (409), the upload retries once under a short unique suffix,
+ * collides on it (409), the upload retries with a bounded unique suffix,
  * mirroring the report artifact's collision behavior.
  */
 export async function uploadReceipt(
@@ -209,44 +224,43 @@ export async function uploadReceipt(
   let name = receiptArtifactName(process.env.GITHUB_RUN_ID);
   const preferredName = name;
   const options = retentionDays !== undefined ? { retentionDays } : undefined;
-  try {
-    const client = new DefaultArtifactClient();
-    let response;
-    try {
-      response = await client.uploadArtifact(
-        name,
-        [receiptPath],
-        path.dirname(receiptPath),
-        ...(options !== undefined ? [options] : []),
-      );
-    } catch (error) {
-      if (!isArtifactNameCollision(error)) {
-        throw error;
-      }
+  const client = new DefaultArtifactClient();
+  let previousName = preferredName;
+
+  for (let attempt = 1; attempt <= MAX_REPORT_UPLOAD_ATTEMPTS; attempt += 1) {
+    if (attempt > 1) {
       const unique = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       name = `${preferredName}-${unique}`;
       core.info(
-        `Artifact name "${preferredName}" is already used in this workflow run; ` +
+        `Artifact name "${previousName}" is already used in this workflow run; ` +
           `uploading this receipt as "${name}" instead.`,
       );
-      response = await client.uploadArtifact(
+    }
+
+    try {
+      const response = await client.uploadArtifact(
         name,
         [receiptPath],
         path.dirname(receiptPath),
         ...(options !== undefined ? [options] : []),
       );
+      core.info(`Uploaded ${name} artifact.`);
+      return {
+        uploaded: true,
+        name,
+        ...(response?.id !== undefined ? { id: response.id } : {}),
+      };
+    } catch (error) {
+      if (!isArtifactNameCollision(error) || attempt === MAX_REPORT_UPLOAD_ATTEMPTS) {
+        const reason = error instanceof Error ? error.message : String(error);
+        core.warning(`Failed to upload ${name} artifact: ${reason}`);
+        return { uploaded: false, reason };
+      }
+      previousName = name;
     }
-    core.info(`Uploaded ${name} artifact.`);
-    return {
-      uploaded: true,
-      name,
-      ...(response?.id !== undefined ? { id: response.id } : {}),
-    };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    core.warning(`Failed to upload ${name} artifact: ${reason}`);
-    return { uploaded: false, reason };
   }
+
+  return { uploaded: false, reason: `Failed to upload artifact after ${MAX_REPORT_UPLOAD_ATTEMPTS} attempts.` };
 }
 
 /** Stable prefix of the opt-in redacted diagnostics artifact (#331). */

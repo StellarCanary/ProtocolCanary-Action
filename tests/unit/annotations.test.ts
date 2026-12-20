@@ -223,20 +223,29 @@ describe("emitExitFailureAnnotation", () => {
     expect(properties?.endLine).toBeUndefined();
   });
 });
-describe("emitBaselineFailureAnnotation hostile input (#894)", () => {
-  it("neutralises workflow-command-like text and strips ANSI sequences", () => {
-    emitBaselineFailureAnnotation("bad ::error::file=evil:: title=\u001b[31mred\u001b[0m");
+describe("emitBaselineFailureAnnotation hostile input (#846/#894)", () => {
+  it("neutralizes workflow-command-like text and strips control/ANSI sequences", () => {
+    emitBaselineFailureAnnotation("bad ::error::file=evil::%0A::warning:: title=\u001b[31mred\u001b[0m\u0007\r\nnext");
     expect(errorMock).toHaveBeenCalledTimes(1);
     const message = String(errorMock.mock.calls[0]?.[0]);
-    expect(message).toContain("baseline validation failed");
+    const properties = errorMock.mock.calls[0]?.[1] as AnnotationProperties | undefined;
+    expect(message).toContain("Protocol Canary baseline validation failed:");
     expect(message).not.toContain("::error::");
+    expect(message).not.toContain("::warning::");
     expect(message).not.toContain("\u001b[");
+    expect(message).not.toContain("\u0007");
+    expect(message).not.toContain("\r");
+    expect(properties).toEqual({ title: "Stellar Protocol Canary" });
   });
 
-  it("bounds diagnostic content longer than 8 KiB", () => {
+  it("bounds oversized reason to the established diagnostic limit", () => {
     emitBaselineFailureAnnotation("x".repeat(20 * 1024));
+    expect(errorMock).toHaveBeenCalledTimes(1);
     const message = String(errorMock.mock.calls[0]?.[0]);
-    expect(Buffer.byteLength(message, "utf8")).toBeLessThan(10 * 1024);
-    expect(message).toContain("earlier output truncated");
+    const prefix = "Protocol Canary baseline validation failed: ";
+    expect(message.startsWith(prefix)).toBe(true);
+    const detail = message.slice(prefix.length);
+    expect(Buffer.byteLength(detail, "utf8")).toBeLessThanOrEqual(8 * 1024);
+    expect(detail).toContain("[... earlier output truncated ...]");
   });
 });
