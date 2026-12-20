@@ -91,6 +91,7 @@ import {
   ENGINE_ENV_PASSTHROUGH_HINT,
   cargoInstallTimeoutMs,
   computePackDigest,
+  dedupeCandidatePaths,
   downloadVerifiedPack,
   ensureCanaryInstalled,
   ensureVerifiedPack,
@@ -212,6 +213,34 @@ function cargoInstallSpawned(): boolean {
     (call) => call[0] === "cargo" && Array.isArray(call[1]) && (call[1] as string[])[0] === "install",
   );
 }
+
+describe("dedupeCandidatePaths (#853)", () => {
+  it("dedupes Windows candidates case-insensitively while preserving original path", () => {
+    const existing = new Set(["C:\\Tools\\stellar-canary.exe", "D:\\bin\\stellar-canary.exe"]);
+    const candidates = [
+      "C:\\Tools\\stellar-canary.exe",
+      "c:\\tools\\stellar-canary.exe",
+      "D:\\bin\\stellar-canary.exe",
+      "D:\\BIN\\stellar-canary.exe",
+    ];
+
+    const result = dedupeCandidatePaths(candidates, (candidate) => existing.has(candidate) || existing.has(candidate.replace(/c:\\\\tools/, "C:\\\\Tools")), "win32");
+
+    expect(result).toEqual(["C:\\Tools\\stellar-canary.exe", "D:\\bin\\stellar-canary.exe"]);
+  });
+
+  it("keeps distinct Windows paths distinct", () => {
+    const candidates = ["C:\\a\\stellar-canary.exe", "C:\\b\\stellar-canary.exe"];
+    const result = dedupeCandidatePaths(candidates, () => true, "win32");
+    expect(result).toEqual(candidates);
+  });
+
+  it("preserves case-sensitive deduplication on non-Windows platforms", () => {
+    const candidates = ["/tmp/Canary/stellar-canary", "/tmp/canary/stellar-canary", "/tmp/Canary/stellar-canary"];
+    const result = dedupeCandidatePaths(candidates, () => true, "linux");
+    expect(result).toEqual(["/tmp/Canary/stellar-canary", "/tmp/canary/stellar-canary"]);
+  });
+});
 
 describe("sha256File", () => {
   it("waits for the read stream to close before resolving", async () => {

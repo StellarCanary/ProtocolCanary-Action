@@ -1027,17 +1027,41 @@ function cacheKeyFor(resolved: ResolvedVersion): string {
  * not match, or the restore throws. Caching is a pure optimization, so a
  * failure here is never surfaced as an error.
  */
+function candidateDedupKey(candidatePath: string, platform: NodeJS.Platform = process.platform): string {
+  const normalized = platform === "win32"
+    ? path.win32.normalize(candidatePath)
+    : path.normalize(candidatePath);
+  return platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+export function dedupeCandidatePaths(
+  candidates: readonly string[],
+  exists: (candidate: string) => boolean = (candidate) => fs.existsSync(candidate),
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const candidate of candidates) {
+    if (!exists(candidate)) continue;
+    const key = candidateDedupKey(candidate, platform);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(candidate);
+  }
+  return out;
+}
+
 async function findExisting(
   resolved: ResolvedVersion,
   token?: string,
   env?: ChildProcessEnvironment,
 ): Promise<InstalledCanary | undefined> {
   const childEnv = env ?? buildChildEnvironment(process.env, process.platform).env;
-  const candidates = [
+  const candidates = dedupeCandidatePaths([
     path.join(cargoBinDir(), binaryName()),
     ...findInToolCache(resolved.version),
     ...findInPath(),
-  ].filter((candidate, index, all) => fs.existsSync(candidate) && all.indexOf(candidate) === index);
+  ]);
 
   let expectedChecksum: string | undefined;
   let checksumLookedUp = false;
