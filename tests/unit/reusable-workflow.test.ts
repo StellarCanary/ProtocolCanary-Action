@@ -290,3 +290,16 @@ describe("stamped-release Action reference (#457)", () => {
     expect(docs).toContain("contents: write");
   });
 });
+
+describe("reusable workflow input defaults", () => {
+  // A quoted default on a boolean input makes GitHub reject the whole file
+  // (startup_failure), which no job-level test can observe.
+  it("gives every boolean input an unquoted boolean default", () => {
+    const booleans = SOURCE.split(/\r?\n(?= {6}[\w-]+:\r?\n)/).filter((block) => /^ {8}type: boolean$/m.test(block));
+    expect(booleans.length).toBeGreaterThan(0);
+    for (const block of booleans) {
+      const value = /^ {8}default: (.*)$/m.exec(block)?.[1];
+      if (value !== undefined) expect(value, block.split("\n")[0]).toMatch(/^(true|false)$/);
+    }
+  });
+});

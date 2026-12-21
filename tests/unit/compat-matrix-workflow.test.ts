@@ -40,4 +40,39 @@ describe("offline compatibility matrix workflow (#784, #785)", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("Unsupported MATRIX_PROTOCOL");
   });
+
+  it.skipIf(process.platform === "win32")("records the report and status from @actions/core heredoc outputs", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wrapper-outputs-"));
+    try {
+      const binary = path.join(dir, "stellar-canary");
+      fs.writeFileSync(binary, "#!/bin/sh\necho 'stellar-canary 0.3.0'\n", { mode: 0o755 });
+      const report = path.join(dir, "report.json");
+      fs.writeFileSync(report, '{"status":"pass"}');
+      const entry = path.join(dir, "action.cjs");
+      fs.writeFileSync(
+        entry,
+        `const fs = require("fs");
+         const block = (n, v) => n + "<<ghadelimiter_x\\n" + v + "\\nghadelimiter_x\\n";
+         fs.appendFileSync(process.env.GITHUB_OUTPUT, block("status", "pass") + block("report", ${JSON.stringify(report)}));`,
+      );
+      const evidence = path.join(dir, "evidence");
+      const result = spawnSync(process.execPath, [WRAPPER_SCRIPT], {
+        env: {
+          ...process.env,
+          MATRIX_PROTOCOL: "28",
+          STELLAR_CANARY_BIN: binary,
+          WRAPPER_EVIDENCE_DIR: evidence,
+          WRAPPER_WORKSPACE: REPO_ROOT,
+          MATRIX_PACK_DIR: dir,
+          ACTION_ENTRY: entry,
+        },
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(fs.readFileSync(path.join(evidence, "wrapper-status.txt"), "utf8").trim()).toBe("pass");
+      expect(fs.readFileSync(path.join(evidence, "wrapper-report.json"), "utf8")).toBe('{"status":"pass"}');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
