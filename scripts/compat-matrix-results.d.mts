@@ -54,6 +54,7 @@ export interface GeneratedCellFacts {
     outcome?: StepOutcome;
     exitCode?: number | null;
     evidenceError?: string | null;
+    cliFailureKind?: "fixture-parse" | null;
     reportStatus?: CheckStatus | null;
     statusOutput?: string;
     passed?: number | null;
