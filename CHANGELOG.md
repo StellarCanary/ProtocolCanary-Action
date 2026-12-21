@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The reusable workflow failed to start because the boolean input
+  `strict-integrity` declared the string default `"false"`.
+- The compatibility matrix reported every cell as incomplete because the
+  Action wrapper only read `name=value` lines from `GITHUB_OUTPUT`, not the
+  `name<<delimiter` blocks `@actions/core` writes.
+
 ### Added
 
 - `rpc-timeout-seconds`, `max-concurrency`, `no-cache` and

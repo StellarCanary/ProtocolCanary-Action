@@ -445,7 +445,7 @@ function readWrapperFacts(evidenceDir, env, protocol) {
   const report = parsed.report;
   const statusOutput = readText(path.join(evidenceDir, "wrapper-status.txt")).trim();
   const summaryText = readText(path.join(evidenceDir, "wrapper-summary.md"));
-  const diagnostic = firstDiagnostic(report, readText(path.join(evidenceDir, "wrapper-stderr.txt")));
+  const diagnostic = firstDiagnostic(report, readText(path.join(evidenceDir, "wrapper-stderr.log")));
   let evidenceError = parsed.error ?? null;
   if (!evidenceError && report && report.targetProtocol !== protocol) {
     evidenceError = `The Action-wrapper report targetProtocol ${report.targetProtocol} does not match the requested protocol ${protocol}.`;
@@ -459,9 +459,20 @@ function readWrapperFacts(evidenceDir, env, protocol) {
   if (!evidenceError && report && statusOutput !== report.status) {
     evidenceError = `The Action-wrapper status output ${JSON.stringify(statusOutput)} does not match its report status ${JSON.stringify(report.status)}.`;
   }
+  // An engine that cannot load the pack writes no report. The Action prints the
+  // engine's diagnostic to stdout, which identifies this as a parser rejection
+  // rather than missing evidence.
+  let fixtureDiagnostic;
+  if (!report && exitCode !== null && exitCode !== 0 && statusOutput === "execution-failed") {
+    fixtureDiagnostic = readText(path.join(evidenceDir, "wrapper-stdout.log"))
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("error:") && FIXTURE_PARSE_DIAGNOSTIC.test(line));
+    if (fixtureDiagnostic) evidenceError = null;
+  }
   return {
     outcome,
     exitCode,
+    cliFailureKind: fixtureDiagnostic ? "fixture-parse" : null,
     evidenceError,
     reportStatus: report?.status ?? null,
     statusOutput,
@@ -471,7 +482,7 @@ function readWrapperFacts(evidenceDir, env, protocol) {
     errors: report?.counts.errors ?? null,
     total: report?.counts.total ?? null,
     targetProtocol: report?.targetProtocol ?? null,
-    firstDiagnostic: diagnostic,
+    firstDiagnostic: fixtureDiagnostic?.slice(0, MAX_DIAGNOSTIC_LENGTH) ?? diagnostic,
     ranNoChecks: report !== undefined && report.counts.total === 0,
     summaryWritten: summaryText.trim().length > 0,
   };
@@ -495,6 +506,25 @@ function classifyWrapperCell(facts, expectations) {
   if (wrapper.evidenceError) return infra(`evidence is incomplete: ${wrapper.evidenceError}`);
   if (wrapper.exitCode === null) return infra("exit code is missing or malformed.");
   if (!wrapper.summaryWritten) return infra("job summary was not written.");
+  if (wrapper.cliFailureKind === "fixture-parse") {
+    const rejected = classifyCell(
+      {
+        ...facts,
+        checkOutcome: "completed",
+        checkExitCode: wrapper.exitCode,
+        actionStatus: null,
+        firstDiagnostic: wrapper.firstDiagnostic,
+        evidenceError: null,
+        cliFailureKind: "fixture-parse",
+      },
+      expectations,
+    );
+    return {
+      classification: rejected.classification,
+      reason: `Action-wrapper: ${rejected.reason}`,
+      evidence: rejected.evidence,
+    };
+  }
   if (typeof wrapper.reportStatus !== "string" || !CHECK_STATUSES.has(wrapper.reportStatus)) {
     return infra("report status is missing or invalid.");
   }

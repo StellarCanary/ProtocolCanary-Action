@@ -55,6 +55,30 @@ if (!versionMatch) {
 }
 const version = versionMatch[1];
 
+/**
+ * Reads a GITHUB_OUTPUT file. `@actions/core` writes each output as a
+ * `name<<delimiter` block; `name=value` lines are the other documented form.
+ *
+ * @param {string} text
+ * @returns {Map<string, string>}
+ */
+function parseOutputFile(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const outputs = new Map();
+  for (let i = 0; i < lines.length; i += 1) {
+    const block = /^([^=<]+)<<(.+)$/.exec(lines[i]);
+    if (block) {
+      const value = [];
+      for (i += 1; i < lines.length && lines[i] !== block[2]; i += 1) value.push(lines[i]);
+      outputs.set(block[1], value.join("\n"));
+      continue;
+    }
+    const equals = lines[i].indexOf("=");
+    if (equals > 0) outputs.set(lines[i].slice(0, equals), lines[i].slice(equals + 1));
+  }
+  return outputs;
+}
+
 const workDir = mkdtempSync(path.join(os.tmpdir(), "canary-matrix-wrapper-"));
 const runnerTemp = path.join(workDir, "runner-temp");
 const cargoHome = path.join(workDir, "cargo-home");
@@ -106,12 +130,9 @@ try {
   const outputText = existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "";
   const summaryText = existsSync(summaryPath) ? readFileSync(summaryPath, "utf8") : "";
 
-  let statusOutput = "";
-  let reportPath = "";
-  for (const line of outputText.replace(/\r\n/g, "\n").split("\n")) {
-    if (line.startsWith("status=")) statusOutput = line.slice("status=".length).trim();
-    if (line.startsWith("report=")) reportPath = line.slice("report=".length).trim();
-  }
+  const outputs = parseOutputFile(outputText);
+  const statusOutput = (outputs.get("status") ?? "").trim();
+  const reportPath = (outputs.get("report") ?? "").trim();
 
   writeFileSync(evidence("wrapper-exit-code.txt"), `${exitCode}\n`, "utf8");
   writeFileSync(evidence("wrapper-status.txt"), `${statusOutput}\n`, "utf8");

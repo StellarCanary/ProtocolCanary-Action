@@ -491,7 +491,7 @@ describe("protocol 30 and Action-wrapper matrix facts (#784, #785)", () => {
 
   function setup(options: {
     protocol?: 28 | 30;
-    wrapper?: "none" | "pass" | "fail-report" | "missing-report" | "protocol-mismatch";
+    wrapper?: "none" | "pass" | "fail-report" | "missing-report" | "protocol-mismatch" | "parse-rejection";
     status?: "pass" | "fail";
   } = {}) {
     const root = temporaryDirectory();
@@ -514,6 +514,13 @@ describe("protocol 30 and Action-wrapper matrix facts (#784, #785)", () => {
         writeFileSync(path.join(evidenceDir, "wrapper-report.json"), "{ broken");
       } else if (wrapperMode === "protocol-mismatch") {
         writeFileSync(path.join(evidenceDir, "wrapper-report.json"), JSON.stringify(reportFor(28, options.status ?? "pass")));
+      } else if (wrapperMode === "parse-rejection") {
+        writeFileSync(path.join(evidenceDir, "wrapper-report.json"), "");
+        writeFileSync(path.join(evidenceDir, "wrapper-status.txt"), "execution-failed\n");
+        writeFileSync(
+          path.join(evidenceDir, "wrapper-stdout.log"),
+          'Running compatibility checks...\nerror: invalid fixture: unsupported XDR type name "LedgerEntry"\n',
+        );
       } else if (wrapperMode === "fail-report") {
         writeFileSync(path.join(evidenceDir, "wrapper-report.json"), JSON.stringify(reportFor(protocol, "fail")));
         writeFileSync(path.join(evidenceDir, "wrapper-status.txt"), "fail\n");
@@ -586,6 +593,15 @@ describe("protocol 30 and Action-wrapper matrix facts (#784, #785)", () => {
     expect(result.cells[0]!.wrapperClassification).toBe("supported");
     expect(result.hasFailures).toBe(false);
     expect(result.table).toContain("| Engine | Pack | Classification | Wrapper | Reason | Evidence |");
+  });
+
+  it("treats an engine that rejects the pack in the wrapper as a parser failure, not missing evidence", () => {
+    const { facts, result } = setup({ protocol: 30, wrapper: "parse-rejection" });
+    expect(facts.wrapper?.cliFailureKind).toBe("fixture-parse");
+    expect(facts.wrapper?.evidenceError).toBeNull();
+    // No expectation is recorded here, so the rejection still fails the matrix.
+    expect(result.cells[0]!.wrapperClassification).toBe("unexpected-failure");
+    expect(result.cells[0]!.wrapperReason).toContain('unsupported XDR type name "LedgerEntry"');
   });
 
   it("does not let a CLI pass hide a failing or incomplete Action-wrapper cell", () => {

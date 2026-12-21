@@ -72,7 +72,7 @@ on:
           published release checksum.
         required: false
         type: boolean
-        default: "false"
+        default: false
     outputs:
       report-path:
         description: Absolute path to the generated JSON report, empty on an execution failure.
