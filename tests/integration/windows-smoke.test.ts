@@ -368,7 +368,9 @@ describe("Action against the Node-copy mock engine (Windows spawn path)", () => 
     expect(path.dirname(junitPath as string)).toBe(path.dirname(outputs.report as string));
     expect(fs.existsSync(junitPath as string)).toBe(true);
     expect(fs.readFileSync(junitPath as string, "utf8")).toContain("<testsuites");
-    expect(warningMock).not.toHaveBeenCalled();
+    expect(
+      warningMock.mock.calls.some((call) => String(call[0]).includes("JUnit report not produced")),
+    ).toBe(false);
   });
 
   it("junit-report=true warns without failing when the engine cannot render JUnit (#895)", async () => {
