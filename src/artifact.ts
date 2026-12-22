@@ -1,5 +1,6 @@
 import { DefaultArtifactClient } from "@actions/artifact";
 import * as core from "@actions/core";
+import * as fs from "node:fs";
 import * as path from "node:path";
 
 /**
@@ -116,11 +117,129 @@ function candidateReportArtifactName(attempt: number, differentiator?: string): 
   return `${base}-${unique}`;
 }
 
+const MAX_SYMLINK_DEPTH = 16;
+
+/**
+ * Resolves `targetPath` to a canonical path for containment checks and
+ * deduplication. Resolves symlinks on existing files (including dangling
+ * symlinks, by following `readlinkSync` up to {@link MAX_SYMLINK_DEPTH} hops)
+ * and falls back to resolving the deepest existing ancestor when a path does
+ * not exist on disk yet.
+ */
+function resolveRealPathBestEffort(targetPath: string, depth: number = 0): string {
+  const resolved = path.resolve(targetPath);
+  if (depth > MAX_SYMLINK_DEPTH) {
+    throw new Error(`Exceeded maximum symlink depth (${MAX_SYMLINK_DEPTH}) while resolving "${targetPath}".`);
+  }
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    try {
+      if (fs.lstatSync(resolved).isSymbolicLink()) {
+        const linkTarget = fs.readlinkSync(resolved);
+        const nextTarget = path.resolve(path.dirname(resolved), linkTarget);
+        return resolveRealPathBestEffort(nextTarget, depth + 1);
+      }
+    } catch {
+      // Not a symlink (or inaccessible); resolve deepest existing ancestor below.
+    }
+    const suffixParts: string[] = [];
+    let current = resolved;
+    while (true) {
+      const parent = path.dirname(current);
+      if (parent === current) {
+        return resolved;
+      }
+      suffixParts.unshift(path.basename(current));
+      current = parent;
+      try {
+        return path.join(fs.realpathSync(current), ...suffixParts);
+      } catch {
+        // Keep walking up to the nearest existing ancestor.
+      }
+    }
+  }
+}
+
+function normalizeForComparison(filePath: string): string {
+  const normalized = path.normalize(filePath);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function isPathInsideRoot(candidateRealPath: string, rootRealPath: string): boolean {
+  const candidate = normalizeForComparison(candidateRealPath);
+  const root = normalizeForComparison(rootRealPath);
+  const rel = path.relative(root, candidate);
+  if (rel === "" || rel === "." || rel === "..") {
+    return false;
+  }
+  return !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * Builds the validated, deduplicated upload file list scoped strictly to
+ * `path.dirname(reportPath)`. Any path that resolves outside the report
+ * directory (via `..` traversal, a different drive/root, or a symlink escape)
+ * throws an error so the caller can fail closed without calling the artifact
+ * upload API.
+ */
+function scopeAndDeduplicateReportFiles(
+  reportPath: string,
+  additionalFiles: readonly string[],
+): { readonly files: string[]; readonly rootDirectory: string } {
+  const rootDirectory = path.dirname(reportPath);
+  const rootRealPath = resolveRealPathBestEffort(rootDirectory);
+  const seen = new Set<string>();
+  const files: string[] = [];
+
+  const reportRealPath = resolveRealPathBestEffort(reportPath);
+  if (!isPathInsideRoot(reportRealPath, rootRealPath)) {
+    throw new Error(
+      `Report path "${reportPath}" resolves outside the allowed upload root "${rootDirectory}".`,
+    );
+  }
+  seen.add(normalizeForComparison(reportRealPath));
+  files.push(reportPath);
+
+  for (const candidate of additionalFiles) {
+    if (candidate.trim() === "") {
+      throw new Error("Additional artifact file path must not be empty.");
+    }
+    const resolvedCandidate = path.isAbsolute(candidate)
+      ? candidate
+      : path.resolve(rootDirectory, candidate);
+    const candidateRealPath = resolveRealPathBestEffort(resolvedCandidate);
+    if (!isPathInsideRoot(candidateRealPath, rootRealPath)) {
+      throw new Error(
+        `Additional artifact file "${candidate}" resolves outside the allowed upload root "${rootDirectory}".`,
+      );
+    }
+    const key = normalizeForComparison(candidateRealPath);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const rel = path.relative(rootRealPath, candidateRealPath);
+    const matchesRaw =
+      path.isAbsolute(candidate) &&
+      normalizeForComparison(path.normalize(candidate)) ===
+        normalizeForComparison(path.join(rootDirectory, rel));
+    files.push(matchesRaw ? candidate : candidateRealPath);
+  }
+
+  return { files, rootDirectory };
+}
+
 /**
  * Uploads the JSON report as a workflow artifact. Artifact upload is
  * always auxiliary (section 30/62 of the product spec): a failure here is
  * logged as a warning and reflected in the returned outcome, but it never
  * throws and never changes the underlying compatibility result.
+ *
+ * All uploaded files are deduplicated and strictly scoped to
+ * `path.dirname(reportPath)`: additional files resolving outside the report
+ * directory (via traversal or symlinks) are rejected without invoking the
+ * artifact client.
  *
  * GitHub requires artifact names to be unique within a workflow run, so a
  * second invocation (a matrix leg, or a second Action step) would
@@ -152,7 +271,15 @@ export async function uploadReport(
     typeof arg3 === "number" ? arg3 : typeof arg4 === "number" ? arg4 : undefined;
   const additionalFiles: readonly string[] =
     Array.isArray(arg3) ? arg3 : Array.isArray(arg4) ? arg4 : [];
-  const files = [reportPath, ...additionalFiles];
+  let files: string[];
+  let rootDirectory: string;
+  try {
+    ({ files, rootDirectory } = scopeAndDeduplicateReportFiles(reportPath, additionalFiles));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    core.warning(`Failed to upload ${ARTIFACT_NAME} artifact: ${reason}`);
+    return { uploaded: false, reason };
+  }
   const options = retentionDays !== undefined ? { retentionDays } : undefined;
   const client = new DefaultArtifactClient();
   let previousName = ARTIFACT_NAME;
@@ -170,7 +297,7 @@ export async function uploadReport(
       const response = await client.uploadArtifact(
         currentName,
         files,
-        path.dirname(reportPath),
+        rootDirectory,
         ...(options !== undefined ? [options] : []),
       );
       core.info(`Uploaded ${currentName} artifact.`);

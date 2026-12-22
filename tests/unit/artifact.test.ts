@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { uploadArtifactMock } = vi.hoisted(() => ({ uploadArtifactMock: vi.fn() }));
@@ -211,6 +214,133 @@ describe("uploadReport", () => {
     const outcome = await uploadReport(REPORT_PATH, "protocol-28");
     expect(outcome).toEqual({ uploaded: false, reason: "string-rejection-reason" });
     expect(uploadArtifactMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("deduplicates duplicate report and additional file paths (#849)", async () => {
+    uploadArtifactMock.mockResolvedValue({ id: 50, size: 100 });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "canary-artifact-dedup-"));
+    try {
+      const reportFile = path.join(tmpDir, "stellar-canary-report.json");
+      const junitFile = path.join(tmpDir, "stellar-canary-report.junit.xml");
+      fs.writeFileSync(reportFile, "{}\n", "utf8");
+      fs.writeFileSync(junitFile, "<testsuites/>\n", "utf8");
+
+      const outcome = await uploadReport(reportFile, undefined, [
+        reportFile,
+        junitFile,
+        junitFile,
+        path.join(tmpDir, ".", "stellar-canary-report.junit.xml"),
+      ]);
+
+      expect(outcome).toEqual({ uploaded: true, name: ARTIFACT_NAME, id: 50 });
+      expect(uploadArtifactMock).toHaveBeenCalledTimes(1);
+      expect(uploadArtifactMock).toHaveBeenCalledWith(
+        ARTIFACT_NAME,
+        [reportFile, junitFile],
+        tmpDir,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("allows valid in-root additional files including nested subdirectories and dot-dot filenames (#849)", async () => {
+    uploadArtifactMock.mockResolvedValue({ id: 51, size: 100 });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "canary-artifact-inroot-"));
+    try {
+      const reportFile = path.join(tmpDir, "stellar-canary-report.json");
+      const nestedDir = path.join(tmpDir, "nested");
+      fs.mkdirSync(nestedDir);
+      const nestedFile = path.join(nestedDir, "extra.xml");
+      const dotDotFile = path.join(tmpDir, "..notes.txt");
+      fs.writeFileSync(reportFile, "{}\n", "utf8");
+      fs.writeFileSync(nestedFile, "<extra/>\n", "utf8");
+      fs.writeFileSync(dotDotFile, "ok\n", "utf8");
+
+      const outcome = await uploadReport(reportFile, undefined, [nestedFile, dotDotFile]);
+
+      expect(outcome).toEqual({ uploaded: true, name: ARTIFACT_NAME, id: 51 });
+      expect(uploadArtifactMock).toHaveBeenCalledWith(
+        ARTIFACT_NAME,
+        [reportFile, nestedFile, dotDotFile],
+        tmpDir,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects out-of-root additional files via traversal or sibling prefix without uploading (#849)", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "canary-artifact-root-"));
+    const siblingDir = `${tmpDir}-sibling`;
+    fs.mkdirSync(siblingDir);
+    try {
+      const reportFile = path.join(tmpDir, "stellar-canary-report.json");
+      const siblingFile = path.join(siblingDir, "secret.txt");
+      const traversalPath = path.join(tmpDir, "..", path.basename(siblingDir), "secret.txt");
+      fs.writeFileSync(reportFile, "{}\n", "utf8");
+      fs.writeFileSync(siblingFile, "secret\n", "utf8");
+
+      for (const badPath of [siblingFile, traversalPath, tmpDir, ""]) {
+        uploadArtifactMock.mockClear();
+        const outcome = await uploadReport(reportFile, undefined, [badPath]);
+        expect(outcome.uploaded).toBe(false);
+        expect(outcome.reason).toBeTruthy();
+        expect(uploadArtifactMock).not.toHaveBeenCalled();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(siblingDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects symlinked additional files that escape the report directory (#849)", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "canary-artifact-sym-in-"));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "canary-artifact-sym-out-"));
+    try {
+      const reportFile = path.join(tmpDir, "stellar-canary-report.json");
+      const outsideFile = path.join(outsideDir, "outside.txt");
+      const escapeLink = path.join(tmpDir, "escape.txt");
+      fs.writeFileSync(reportFile, "{}\n", "utf8");
+      fs.writeFileSync(outsideFile, "secret\n", "utf8");
+
+      try {
+        fs.symlinkSync(outsideFile, escapeLink);
+      } catch {
+        // Windows runners without symlink privileges cannot create file symlinks; skip gracefully.
+        return;
+      }
+
+      const outcome = await uploadReport(reportFile, undefined, [escapeLink]);
+      expect(outcome.uploaded).toBe(false);
+      expect(outcome.reason).toContain("outside the allowed upload root");
+      expect(uploadArtifactMock).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it("deduplicates a symlinked additional file targeting the report inside the root (#849)", async () => {
+    uploadArtifactMock.mockResolvedValue({ id: 52, size: 100 });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "canary-artifact-sym-same-"));
+    try {
+      const reportFile = path.join(tmpDir, "stellar-canary-report.json");
+      const sameLink = path.join(tmpDir, "report-link.json");
+      fs.writeFileSync(reportFile, "{}\n", "utf8");
+
+      try {
+        fs.symlinkSync(reportFile, sameLink);
+      } catch {
+        return;
+      }
+
+      const outcome = await uploadReport(reportFile, undefined, [sameLink]);
+      expect(outcome).toEqual({ uploaded: true, name: ARTIFACT_NAME, id: 52 });
+      expect(uploadArtifactMock).toHaveBeenCalledWith(ARTIFACT_NAME, [reportFile], tmpDir);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("keeps the stable default name when the differentiator is empty or whitespace-only", async () => {
