@@ -51,10 +51,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # #347: the whole suite runs on all three hosted platforms so path
-        # separator, executable-name, and line-ending regressions surface on
-        # every pull request, not only on Linux.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # #347: path separator, executable-name, and line-ending regressions
+        # surface on Ubuntu and Windows in every pull request. macOS is tested
+        # in a separate scheduled workflow (macos-compat.yml) to avoid
+        # runner-availability delays.
+        os: [ubuntu-latest, windows-latest]
         # #801: Node 20 is no longer supported. 22 is the oldest supported
         # line (package.json engines); 24 is the Action's runtime.
         node-version: [22, 24]
