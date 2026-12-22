@@ -125,3 +125,14 @@ describe("action.yml boolean input defaults", () => {
     ]);
   });
 });
+
+describe("action.yml string input defaults (#912)", () => {
+  it("quotes version and fixtures-dir defaults explicitly as strings", () => {
+    expect(ACTION_YML).toMatch(/^ {2}version:\r?\n(?: {4}.*\r?\n)*? {4}default: "0\.2\.0"\r?$/m);
+    expect(ACTION_YML).toMatch(/^ {2}fixtures-dir:\r?\n(?: {4}.*\r?\n)*? {4}default: "fixtures"\r?$/m);
+
+    const inputs = actionInputs(ACTION_YML);
+    expect(inputs.version?.default).toBe("0.2.0");
+    expect(inputs["fixtures-dir"]?.default).toBe("fixtures");
+  });
+});

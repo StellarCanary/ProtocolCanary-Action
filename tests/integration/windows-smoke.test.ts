@@ -23,17 +23,24 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
  * unconditionally (unlike end-to-end.test.ts, which stays skipIf(win32)).
  */
 
-const { setFailedMock, errorMock, warningMock, infoMock } = vi.hoisted(() => ({
+const { setFailedMock, errorMock, warningMock, infoMock, uploadArtifactMock } = vi.hoisted(() => ({
   setFailedMock: vi.fn(),
   errorMock: vi.fn(),
   warningMock: vi.fn(),
   infoMock: vi.fn(),
+  uploadArtifactMock: vi.fn(),
 }));
 
 vi.mock("@actions/core", async (importOriginal) => {
   const actual = await importOriginal<typeof actionsCore>();
   return { ...actual, setFailed: setFailedMock, error: errorMock, warning: warningMock, info: infoMock };
 });
+
+vi.mock("@actions/artifact", () => ({
+  DefaultArtifactClient: class {
+    uploadArtifact = uploadArtifactMock;
+  },
+}));
 
 // Resolve-version must not reach the network (same convention as
 // end-to-end.test.ts): a failed API response degrades to tag-only pinning,
@@ -67,11 +74,19 @@ const ENV_KEYS = [
   "RUNNER_TEMP",
   "GITHUB_OUTPUT",
   "GITHUB_STEP_SUMMARY",
+  "GITHUB_RUN_ID",
+  "GITHUB_EVENT_NAME",
+  "GITHUB_EVENT_PATH",
+  "GITHUB_REPOSITORY",
+  "GITHUB_WORKFLOW",
+  "GITHUB_JOB",
   "MOCK_CANARY_SCENARIO",
+  "MOCK_CANARY_JUNIT_SCENARIO",
   "NODE_OPTIONS",
   "INPUT_ENGINE-ENV-PASSTHROUGH",
   "INPUT_PROTOCOL",
   "INPUT_CONFIG",
+  "INPUT_WORKING-DIRECTORY",
   "INPUT_NETWORK",
   "INPUT_NETWORK-PASSPHRASE",
   "INPUT_RPC-URL",
@@ -81,6 +96,12 @@ const ENV_KEYS = [
   "INPUT_ANNOTATIONS",
   "INPUT_TIMEOUT-MINUTES",
   "INPUT_ALLOW-EMPTY",
+  "INPUT_JUNIT-REPORT",
+  "INPUT_PR-COMMENT",
+  "INPUT_GITHUB-TOKEN",
+  "INPUT_DIAGNOSTICS",
+  "INPUT_GENERATE-RECEIPT",
+  "SECRET_SHOULD_NOT_LEAK",
 ];
 
 // @actions/core caches GITHUB_STEP_SUMMARY on first use and ignores later
@@ -163,7 +184,7 @@ process.exit(4);
   // forwarded through the same `engine-env-passthrough` mechanism a workflow
   // would use — which also proves the allow-list leaves everything else
   // behind.
-  process.env["INPUT_ENGINE-ENV-PASSTHROUGH"] = "NODE_OPTIONS,MOCK_CANARY_SCENARIO";
+  process.env["INPUT_ENGINE-ENV-PASSTHROUGH"] = "NODE_OPTIONS,MOCK_CANARY_SCENARIO,MOCK_CANARY_JUNIT_SCENARIO";
   // Make cargo unfindable: with the exact-version binary already in the
   // Action-owned root, ensureCanaryInstalled must reuse it and never
   // attempt an install. If some code path ever reached for cargo here, the
@@ -174,6 +195,7 @@ process.exit(4);
   errorMock.mockClear();
   warningMock.mockClear();
   infoMock.mockClear();
+  uploadArtifactMock.mockReset().mockResolvedValue({ id: 101, size: 64 });
 
   return { workDir, outputPath };
 }
@@ -187,7 +209,7 @@ function readOutputs(outputPath: string): Record<string, string> {
   // every name and delimiter carries a trailing `\r`; split on either form.
   const lines = content.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)<<(.+)$/.exec(lines[i] ?? "");
+    const match = /^([A-Za-z_][A-Za-z0-9_-]*)<<(.+)$/.exec(lines[i] ?? "");
     if (match) {
       const [, name, delimiter] = match;
       const valueLines: string[] = [];
@@ -330,5 +352,211 @@ describe("Action against the Node-copy mock engine (Windows spawn path)", () => 
 
     expect(setFailedMock).toHaveBeenCalledTimes(1);
     expect(readOutputs(scenario.outputPath).status).toBe("execution-failed");
+  });
+
+  it("junit-report=true writes the JUnit XML report beside the JSON report (#895)", async () => {
+    scenario = setUp("pass");
+    process.env["INPUT_JUNIT-REPORT"] = "true";
+    const { run } = await import("../../src/main");
+    await run();
+
+    expect(setFailedMock).not.toHaveBeenCalled();
+    const outputs = readOutputs(scenario.outputPath);
+    expect(outputs.status).toBe("pass");
+    const junitPath = outputs["junit-report-path"];
+    expect(typeof junitPath).toBe("string");
+    expect(path.dirname(junitPath as string)).toBe(path.dirname(outputs.report as string));
+    expect(fs.existsSync(junitPath as string)).toBe(true);
+    expect(fs.readFileSync(junitPath as string, "utf8")).toContain("<testsuites");
+    expect(
+      warningMock.mock.calls.some((call) => String(call[0]).includes("JUnit report not produced")),
+    ).toBe(false);
+  });
+
+  it("junit-report=true warns without failing when the engine cannot render JUnit (#895)", async () => {
+    scenario = setUp("pass");
+    process.env["INPUT_JUNIT-REPORT"] = "true";
+    process.env.MOCK_CANARY_JUNIT_SCENARIO = "junit-fail";
+    const { run } = await import("../../src/main");
+    await run();
+
+    expect(setFailedMock).not.toHaveBeenCalled();
+    const outputs = readOutputs(scenario.outputPath);
+    expect(outputs.status).toBe("pass");
+    expect(outputs["junit-report-path"]).toBeUndefined();
+    expect(
+      warningMock.mock.calls.some((call) => String(call[0]).includes("JUnit report not produced")),
+    ).toBe(true);
+  });
+
+  it("working-directory with spaces and platform path separators reaches --project-root as one argument (#895)", async () => {
+    scenario = setUp("pass");
+    const projectDir = path.join(scenario.workDir, "my workspace", "sub project");
+    fs.mkdirSync(projectDir, { recursive: true });
+    const capturePath = path.join(scenario.workDir, "captured-argv.json");
+    const hookFile = path.join(scenario.workDir, "mock-canary-capture-hook.cjs");
+    const hookScript = `"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const engineArgs = process.argv.slice(1);
+const subcmd = path.basename(engineArgs[0] ?? "");
+engineArgs[0] = subcmd;
+if (subcmd === "check") {
+  fs.writeFileSync(${JSON.stringify(capturePath)}, JSON.stringify(engineArgs));
+}
+process.argv = [process.argv[0], ${JSON.stringify(path.join(__dirname, "..", "fixtures", "mock-canary.cjs"))}].concat(engineArgs);
+require(${JSON.stringify(path.join(__dirname, "..", "fixtures", "mock-canary.cjs"))});
+`;
+    fs.writeFileSync(hookFile, hookScript, "utf8");
+    process.env.NODE_OPTIONS = `--require "${toNodeOptionsPath(hookFile)}"`;
+    process.env["INPUT_WORKING-DIRECTORY"] =
+      process.platform === "win32" ? projectDir.replaceAll("/", "\\") : projectDir;
+
+    const { run } = await import("../../src/main");
+    await run();
+
+    expect(setFailedMock).not.toHaveBeenCalled();
+    expect(readOutputs(scenario.outputPath).status).toBe("pass");
+    const capturedArgs = JSON.parse(fs.readFileSync(capturePath, "utf8")) as string[];
+    const flagIndex = capturedArgs.indexOf("--project-root");
+    expect(flagIndex).toBeGreaterThan(-1);
+    expect(capturedArgs[flagIndex + 1]).toBe(path.resolve(projectDir));
+  });
+
+  it("pr-comment=true posts a bounded comment using mocked GitHub API responses (#895)", async () => {
+    scenario = setUp("pass");
+    const eventPath = path.join(scenario.workDir, "event.json");
+    fs.writeFileSync(
+      eventPath,
+      JSON.stringify({ pull_request: { number: 42, head: { repo: { fork: false } } } }),
+      "utf8",
+    );
+    process.env["INPUT_PR-COMMENT"] = "true";
+    process.env["INPUT_GITHUB-TOKEN"] = "ghs_winsmokefaketoken000000000000";
+    process.env.GITHUB_EVENT_NAME = "pull_request";
+    process.env.GITHUB_EVENT_PATH = eventPath;
+    process.env.GITHUB_REPOSITORY = "StellarCanary/ProtocolCanary-Action";
+    process.env.GITHUB_WORKFLOW = "CI";
+    process.env.GITHUB_JOB = "canary";
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => [],
+      } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({ id: 99 }),
+      } as unknown as Response);
+
+    try {
+      const { run } = await import("../../src/main");
+      await run();
+
+      expect(setFailedMock).not.toHaveBeenCalled();
+      expect(readOutputs(scenario.outputPath).status).toBe("pass");
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const [postUrl, postInit] = fetchSpy.mock.calls[1] as [string, RequestInit];
+      expect(postUrl).toBe(
+        "https://api.github.com/repos/StellarCanary/ProtocolCanary-Action/issues/42/comments",
+      );
+      expect(postInit.method).toBe("POST");
+      const payload = JSON.parse(String(postInit.body)) as { body: string };
+      expect(payload.body).toContain("<!-- protocol-canary-pr-comment:v1 -->");
+      expect(payload.body).toContain("PASS");
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("pr-comment=true skips fork pull requests without calling the GitHub API (#895)", async () => {
+    scenario = setUp("pass");
+    const eventPath = path.join(scenario.workDir, "event-fork.json");
+    fs.writeFileSync(
+      eventPath,
+      JSON.stringify({ pull_request: { number: 43, head: { repo: { fork: true } } } }),
+      "utf8",
+    );
+    process.env["INPUT_PR-COMMENT"] = "true";
+    process.env["INPUT_GITHUB-TOKEN"] = "ghs_winsmokefaketoken000000000000";
+    process.env.GITHUB_EVENT_NAME = "pull_request";
+    process.env.GITHUB_EVENT_PATH = eventPath;
+    process.env.GITHUB_REPOSITORY = "StellarCanary/ProtocolCanary-Action";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    try {
+      const { run } = await import("../../src/main");
+      await run();
+
+      expect(setFailedMock).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("diagnostics=true writes and uploads a redacted diagnostics bundle on execution failure (#895)", async () => {
+    scenario = setUp("config-error");
+    process.env["INPUT_DIAGNOSTICS"] = "true";
+    process.env.GITHUB_RUN_ID = "55555";
+    process.env.SECRET_SHOULD_NOT_LEAK = "super-secret-win-smoke-value";
+
+    const { run } = await import("../../src/main");
+    await run();
+
+    expect(setFailedMock).toHaveBeenCalledTimes(1);
+    const outputs = readOutputs(scenario.outputPath);
+    expect(outputs.status).toBe("execution-failed");
+    const diagnosticsPath = outputs["diagnostics-path"];
+    expect(typeof diagnosticsPath).toBe("string");
+    expect(fs.existsSync(diagnosticsPath as string)).toBe(true);
+    const rawBundle = fs.readFileSync(diagnosticsPath as string, "utf8");
+    expect(rawBundle).not.toContain("super-secret-win-smoke-value");
+    const bundle = JSON.parse(rawBundle) as {
+      schemaVersion: number;
+      kind: string;
+      reason: string;
+    };
+    expect(bundle.schemaVersion).toBe(1);
+    expect(bundle.kind).toBe("stellar-canary-diagnostics");
+    expect(bundle.reason).toContain("exit code 2");
+    expect(outputs["diagnostics-artifact-name"]).toBe("stellar-canary-diagnostics-55555");
+    expect(uploadArtifactMock).toHaveBeenCalledWith(
+      "stellar-canary-diagnostics-55555",
+      [diagnosticsPath],
+      path.dirname(diagnosticsPath as string),
+    );
+  });
+
+  it("generate-receipt=true writes and uploads an Execution Receipt JSON (#895)", async () => {
+    scenario = setUp("pass");
+    process.env["INPUT_GENERATE-RECEIPT"] = "true";
+    process.env.GITHUB_RUN_ID = "98765";
+
+    const { run } = await import("../../src/main");
+    await run();
+
+    expect(setFailedMock).not.toHaveBeenCalled();
+    const outputs = readOutputs(scenario.outputPath);
+    expect(outputs.status).toBe("pass");
+    const receiptPath = outputs["receipt-path"];
+    expect(typeof receiptPath).toBe("string");
+    expect(fs.existsSync(receiptPath as string)).toBe(true);
+    const receipt = JSON.parse(fs.readFileSync(receiptPath as string, "utf8")) as {
+      receiptVersion: number;
+      protocol: number;
+      engineVersion: string;
+    };
+    expect(receipt.receiptVersion).toBe(1);
+    expect(receipt.protocol).toBe(28);
+    expect(receipt.engineVersion).toBe(ENGINE_VERSION);
+    expect(uploadArtifactMock).toHaveBeenCalledWith(
+      "stellar-canary-receipt-98765",
+      [receiptPath],
+      path.dirname(receiptPath as string),
+    );
   });
 });

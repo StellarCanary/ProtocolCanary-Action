@@ -101,7 +101,7 @@ inputs:
       `--fixtures-dir`. Defaults to `fixtures` relative to the working
       directory, matching the CLI's own default.
     required: false
-    default: fixtures
+    default: "fixtures"
 
   fixture:
     description: >-
@@ -152,7 +152,7 @@ inputs:
       `StellarCanary/Protocol-Canary`. Reproducibility matters: this
       Action never tracks `main` or an unpinned "latest" build.
     required: false
-    default: 0.2.0
+    default: "0.2.0"
 
   upload-report:
     description: >-
@@ -291,35 +291,42 @@ inputs:
   fixtures-pack-version:
     description: >-
       Release tag of the fixture pack to run against, for example `v1.2.0`
-      (the leading `v` is optional). Validated for format when set, and an
-      unpinned value such as `latest` or `main` is rejected outright, the
-      same way `version` refuses to track a moving reference.
-      Currently *not forwarded* to Canary: `stellar-canary check` has no
-      fixture-pack flag — its fixture-loading contract accepts a local path
-      via `fixtures-dir` and defines no other loading mechanism — so pinning a
-      pack still means checking out that pack's tag into `fixtures-dir`.
-      The Action logs a note when this input is set.
+      (the leading `v` is optional). Validated for format when set; unpinned
+      values such as `latest` or `main` are rejected outright, the same way
+      `version` refuses to track a moving reference. Used only by the Action
+      and not forwarded to `stellar-canary check`: the CLI loads fixtures only
+      from a local `--fixtures-dir` and has no fixture-pack flag. When set,
+      the Action logs a note and uses this value as the fallback for the
+      `pack-version` output if the engine report does not record
+      `fixturePack.version` or `fixturePack.tag`. Pinning a fixture pack still
+      requires checking out that pack's tag into `fixtures-dir`.
     required: false
 
   fixtures-pack-protocol:
     description: >-
       Protocol version the fixture pack is pinned to, as a positive integer,
-      for example `28`. Zero is rejected, as is anything above 4294967295;
-      `protocol` accepts the same 1-to-4294967295 range.
-      Currently *not forwarded* to Canary, for the same reason as
-      `fixtures-pack-version`; the Action logs a note when it is set. The
-      protocol a run actually checks is controlled by `protocol`.
+      for example `28` (zero and values above JavaScript's safe integer range
+      are rejected). Used only by the Action and not forwarded to
+      `stellar-canary check`, which has no fixture-pack flag. When set, the
+      Action logs a note and uses this value as the fallback for the
+      `pack-protocol` output if the engine report does not record
+      `fixturePack.protocol`. The protocol checked by the engine is controlled
+      by `protocol`.
     required: false
 
   baseline-report:
     description: >-
       Path to a previous Protocol Canary JSON report to validate against, for
-      example a report uploaded from the base branch of a pull request. The
-      file must exist and be a complete schemaVersion 1 report recorded for
-      the same target protocol as this run. The engine's `diff` command is not
-      released yet (#335), so the Action validates the baseline and fails
-      clearly on a missing, malformed, or protocol-incompatible file, but it
-      does not produce a regression verdict. Empty by default.
+      example a report uploaded from the base branch of a pull request. Not
+      forwarded to `stellar-canary check`. Before installing or running
+      Canary, the Action resolves the path against the current working
+      directory and verifies that it exists, is a regular file, is readable
+      and non-empty, and parses as a complete `schemaVersion` 1 Protocol
+      Canary report. After Canary produces a report, the Action verifies that
+      the baseline's `targetProtocol` matches the current run's
+      `targetProtocol` and fails with an error annotation if it does not. The
+      Action validates the baseline only and does not run a diff or produce a
+      regression verdict. Empty by default.
     required: false
 
   github-token:
