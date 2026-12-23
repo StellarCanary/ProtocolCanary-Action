@@ -89,7 +89,7 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test (Windows)
+      - name: Test (non-Ubuntu)
         if: matrix.os != 'ubuntu-latest'
         run: npm test
 

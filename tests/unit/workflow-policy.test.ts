@@ -418,6 +418,20 @@ describe("CI actionlint coverage for example workflows (#819)", () => {
   });
 });
 
+describe("CI non-Ubuntu test step naming (#820)", () => {
+  const ciDoc = parseWorkflow("ci.yml", fs.readFileSync(path.join(WORKFLOWS_DIR, "ci.yml"), "utf8"));
+
+  it("uses the OS-neutral label 'Test (non-Ubuntu)' for the matrix.os != 'ubuntu-latest' step", () => {
+    const steps = ciDoc.jobs?.test?.steps ?? [];
+    expect(steps.some((step) => step.name === "Test (Windows)")).toBe(false);
+
+    const nonUbuntuStep = steps.find((step) => step.name === "Test (non-Ubuntu)");
+    expect(nonUbuntuStep, "ci.yml test job must define a 'Test (non-Ubuntu)' step").toBeDefined();
+    expect(nonUbuntuStep?.if).toBe("matrix.os != 'ubuntu-latest'");
+    expect(nonUbuntuStep?.run?.trim()).toBe("npm test");
+  });
+});
+
 describe("CI root-file guard enforcement (#822)", () => {
   const ciPath = path.join(WORKFLOWS_DIR, "ci.yml");
   const ciDoc = parseWorkflow("ci.yml", fs.readFileSync(ciPath, "utf8"));
